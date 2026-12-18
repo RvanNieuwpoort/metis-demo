@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dataset import DEFAULT_DATASET, load_pickle
+from dataset import DEFAULT_DATASET, load_dataset
 
 
 def mem_available() -> int | None:
@@ -35,6 +35,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", type=Path, default=DEFAULT_DATASET)
     ap.add_argument("--skip-ram-check", action="store_true")
+    ap.add_argument("--in-memory", action="store_true",
+                    help="check loading everything into RAM (the default memory-maps the arrays)")
     a = ap.parse_args()
 
     size = a.data.stat().st_size
@@ -42,14 +44,13 @@ def main() -> None:
     print(f"{a.data}: {size / 1e9:.2f} GB; available RAM: "
           f"{avail / 1e9:.1f} GB" if avail else f"{a.data}: {size / 1e9:.2f} GB")
     # unpickling needs the arrays (~file size) plus DataLoader workers share them copy-on-write
-    if avail and not a.skip_ram_check and avail < 1.3 * size:
+    if a.in_memory and avail and not a.skip_ram_check and avail < 1.3 * size:
         sys.exit(f"not enough free RAM: need ~{1.3 * size / 1e9:.0f} GB to load the dataset "
-                 "(use --skip-ram-check to try anyway)")
+                 "(use --skip-ram-check to try anyway, or leave out --in-memory)")
 
-    data = load_pickle(a.data)
+    data = load_dataset(a.data, in_memory=a.in_memory)
     names = ("X_train", "y_train", "X_test", "y_test")
     for n, arr in zip(names, data):
-        arr = np.asarray(arr)
         print(f"{n:8s} shape {arr.shape} dtype {arr.dtype}", end="")
         if n.startswith("X"):
             sample = arr[: min(len(arr), 50)].astype(np.float64)
@@ -58,7 +59,8 @@ def main() -> None:
                   f"{np.percentile(db, 1):.1f} p50 {np.percentile(db, 50):.1f} p99 "
                   f"{np.percentile(db, 99):.1f} (model window 43..90)")
         else:
-            print(f"  RFI fraction {np.asarray(arr, bool).mean() * 100:.2f}%")
+            sample = np.asarray(arr[: min(len(arr), 50)], bool)
+            print(f"  RFI fraction {sample.mean() * 100:.2f}% (first {len(sample)})")
         if arr.shape[1:3] != (512, 512):
             sys.exit(f"{n}: expected 512x512 images, got {arr.shape}")
     if len(data[0]) != len(data[1]) or len(data[2]) != len(data[3]):

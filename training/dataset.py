@@ -9,12 +9,19 @@ Dataset: ``LOFAR_Full_RFI_dataset.pkl`` from Zenodo record 6724065
 tuple ``(X_train, y_train, X_test, y_test)`` with X float power
 (N, 512, 512, 1) and y boolean masks (N, 512, 512, 1). Training masks are
 AOFlagger output, test masks are expert hand labels.
+
+Loading (:func:`load_dataset`): by default the arrays are **memory-mapped**
+straight from the pickle (``lazy_pickle``), so training needs only a few GB of
+RAM instead of ~13 GB; samples are read from disk as the DataLoader asks for
+them. ``in_memory=True`` is the thesis behaviour (``pickle.load`` everything).
+Splits and ``--limit`` are index views (:class:`IndexView`), so no data is copied.
 """
 
 from __future__ import annotations
 
 import pickle
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -23,6 +30,7 @@ from sklearn.model_selection import train_test_split
 from torch.utils.data import Dataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # repo root -> import rfi
+import lazy_pickle  # noqa: E402  (training/ is on sys.path when the scripts run)
 from rfi.preprocess import (  # noqa: E402
     INT8_MAX,
     INT8_MIN,
@@ -73,8 +81,53 @@ class RFIDataset(Dataset):
         return x, y
 
 
+class IndexView(Sequence):
+    """Rows ``indices`` of ``base`` without copying them (picklable: DataLoader workers get the
+    indices and, for memory-mapped data, only a file reference)."""
+
+    def __init__(self, base, indices):
+        self.base = base
+        self.indices = np.asarray(indices, dtype=np.int64)
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return IndexView(self.base, self.indices[i])
+        return self.base[int(self.indices[i])]
+
+    @property
+    def shape(self) -> tuple[int, ...]:
+        return (len(self),) + tuple(self.base.shape[1:])
+
+    @property
+    def dtype(self):
+        return self.base.dtype
+
+
+def head(arr, n: int) -> IndexView:
+    """The first ``n`` rows of ``arr`` as a view (``--limit``)."""
+    return IndexView(arr, np.arange(min(n, len(arr))))
+
+
+def load_dataset(path: Path = DEFAULT_DATASET, in_memory: bool = False):
+    """``(X_train, y_train, X_test, y_test)``, memory-mapped (default) or fully in RAM."""
+    if in_memory:
+        return load_pickle(path)
+    try:
+        data = lazy_pickle.load(path)
+    except lazy_pickle.LazyLoadError as e:
+        raise SystemExit(f"{path}: cannot memory-map this dataset ({e})") from None
+    if not (isinstance(data, (tuple, list)) and len(data) == 4):
+        raise ValueError(f"{path}: expected a 4-tuple (X_train, y_train, X_test, y_test)")
+    print(f"{path}: memory-mapped, {sum(getattr(a, 'nbytes', 0) for a in data) / 1e9:.2f} GB "
+          "on disk, read on demand", flush=True)
+    return data
+
+
 def load_pickle(path: Path = DEFAULT_DATASET):
-    """Load ``(X_train, y_train, X_test, y_test)``. Only load pickles you trust."""
+    """Load ``(X_train, y_train, X_test, y_test)`` fully into RAM. Only load pickles you trust."""
     print(f"Loading {path} (this takes a while and ~10+ GB of RAM)...", flush=True)
     with open(path, "rb") as f:
         data = pickle.load(f)
@@ -84,7 +137,12 @@ def load_pickle(path: Path = DEFAULT_DATASET):
 
 
 def split_test(x_test, y_test):
-    """Thesis split of the hand-labelled test set into validation and test halves (seed 42)."""
-    x_val, x_te, y_val, y_te = train_test_split(x_test, y_test, test_size=0.5, random_state=42,
-                                                shuffle=True)
-    return (x_val, y_val), (x_te, y_te)
+    """Thesis split of the hand-labelled test set into validation and test halves (seed 42).
+
+    Splits indices, not arrays: the same halves as ``train_test_split(x_test, y_test, ...)`` in
+    the thesis, without copying the data.
+    """
+    i_val, i_te = train_test_split(np.arange(len(x_test)), test_size=0.5, random_state=42,
+                                   shuffle=True)
+    return ((IndexView(x_test, i_val), IndexView(y_test, i_val)),
+            (IndexView(x_test, i_te), IndexView(y_test, i_te)))

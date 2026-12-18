@@ -55,7 +55,9 @@ The web UI shows pipeline errors in a red banner under the header.
 
 | Symptom | Cause / fix |
 |---|---|
-| `not enough free RAM` | Use a machine with ≥ 32 GB of RAM. `--skip-ram-check` lets you try anyway. |
+| `not enough free RAM` | Only with `--in-memory`. Leave it out: the dataset is memory-mapped by default and needs little RAM. |
+| `cannot memory-map this dataset` | The pickle is not a protocol 3–5 pickle of numpy arrays. Use `--in-memory` on a machine with ≥ 16 GB free. |
+| Training is slow and the disk is busy all the time | The dataset is read from disk on demand. Put it on a local SSD (under WSL: in the Linux file system, not `/mnt/c`), or use `--in-memory` if you have ≥ 16 GB free. |
 | CUDA out of memory | Lower the batch size: `BATCH=16 training/run_all.sh`. |
 | `torch.compile` errors | `EXTRA="--no-compile" training/run_all.sh`. |
 | Download interrupted | Run `training/download_dataset.sh` again: it resumes. |

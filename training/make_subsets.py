@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from dataset import DEFAULT_DATASET, load_pickle
+from dataset import DEFAULT_DATASET, load_dataset
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rfi.preprocess import normalize_power, power_to_db  # noqa: E402
@@ -33,9 +33,10 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("artifacts"))
     ap.add_argument("--n-calib", type=int, default=200)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--in-memory", action="store_true", help="load the whole dataset into RAM")
     a = ap.parse_args()
 
-    x_train, _, x_test, y_test = load_pickle(a.data)
+    x_train, _, x_test, y_test = load_dataset(a.data, in_memory=a.in_memory)
     a.out.mkdir(parents=True, exist_ok=True)
 
     idx = np.sort(np.random.default_rng(a.seed).choice(len(x_train), min(a.n_calib, len(x_train)),

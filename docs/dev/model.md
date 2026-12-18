@@ -36,6 +36,31 @@ y: bool    (N, 512, 512, 1)   RFI mask
 
 `training/inspect_dataset.py` prints shapes, the RFI fraction and the dB distribution.
 
+### Loading without 13 GB of RAM (memory mapping)
+
+`pickle.load` of the 10 GB file needs all of it in RAM, and more when DataLoader workers get
+copies. Under Python 3.14's default `forkserver` start method, each worker would receive a full
+copy. So by default `training/dataset.py::load_dataset` uses `training/lazy_pickle.py`:
+
+1. It walks the pickle with Python's pure-Python unpickler (`pickle._Unpickler`). In protocols
+   3–5, numpy writes each array's data as one contiguous raw-bytes opcode (`BINBYTES`,
+   `BINBYTES8`, `BYTEARRAY8`). Large ones (≥ 1 MiB) are not read: the loader records the file
+   offset and seeks past them.
+2. numpy's reconstruction functions (`_reconstruct` + `__setstate__` for protocol ≤ 4,
+   `_frombuffer` for protocol 5) are replaced by stubs that collect shape, dtype and order.
+3. Each stub becomes a `MappedArray`: a lazily opened, read-only `np.memmap` into the pickle
+   file. It pickles as `(path, offset, shape, dtype)`, so workers re-open the map rather than
+   receive the data.
+4. Splits (`split_test`) and `--limit` are `IndexView`s: index arrays over the base, not copies.
+   `split_test` splits `np.arange(n)` with the thesis' `train_test_split` call, which gives
+   exactly the same halves.
+
+Only `numpy.*` classes may appear in the pickle; anything else raises `LazyLoadError`. Protocol
+0–2 pickles store bytes as latin-1 text and cannot be mapped. For those, and for the old
+behaviour, pass `--in-memory`. The data is then read from disk on demand, and the OS page cache
+keeps whatever fits in free RAM. Keep the file on a local SSD: under WSL, use the Linux file
+system, not `/mnt/c`. Tests: `tests/test_lazy_pickle.py`.
+
 ## Preprocessing
 
 The same steps run in training (torch, `training/dataset.py`) and on the board (numpy,
@@ -89,6 +114,11 @@ Pixel-wise, over the whole split (torchmetrics):
 - **AUROC**: threshold-free ranking quality. It is inflated by the many easy negatives.
 - **AUPRC** (average precision): more informative under class imbalance.
 - **F1** at threshold 0.5.
+
+Exact AUROC/AUPRC keep every validation pixel's prediction and label, about 3 MB per
+512×512 image. `--metric-bins N` (in `train.py` and `evaluate.py`) computes both on N
+probability bins in constant memory. The values are close but not identical, so use the
+same setting when you compare runs.
 
 `training/evaluate.py` writes them to `metrics.json` and saves example PNGs. On the board,
 `python -m rfi.segmenter` reports the IoU against the ground truth, plus the agreement between

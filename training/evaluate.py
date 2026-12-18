@@ -22,12 +22,13 @@ from torch.utils.data import DataLoader
 from torchmetrics.classification import BinaryAUROC, BinaryAveragePrecision, BinaryF1Score
 from tqdm import tqdm
 
-from dataset import DEFAULT_DATASET, RFIDataset, load_pickle, split_test
+from dataset import DEFAULT_DATASET, RFIDataset, load_dataset, split_test
 from model import load_checkpoint
 
 
-def run(model, ds, dev, batch_size: int):
-    metrics = [BinaryAUROC().to(dev), BinaryAveragePrecision().to(dev), BinaryF1Score().to(dev)]
+def run(model, ds, dev, batch_size: int, bins: int | None = None):
+    metrics = [BinaryAUROC(thresholds=bins).to(dev), BinaryAveragePrecision(thresholds=bins).to(dev),
+               BinaryF1Score().to(dev)]
     loader = DataLoader(ds, batch_size=batch_size, shuffle=False, num_workers=2)
     with torch.no_grad():
         for x, y in tqdm(loader, desc="evaluating"):
@@ -70,17 +71,24 @@ def main() -> None:
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--batch-size", type=int, default=12)
     ap.add_argument("--no-fake-quant", action="store_true")
+    ap.add_argument("--in-memory", action="store_true",
+                    help="load the whole dataset into RAM (~13 GB) instead of memory-mapping it")
+    ap.add_argument("--metric-bins", type=int, default=0,
+                    help="compute AUROC/AUPRC on N probability bins (constant memory) instead of "
+                         "exactly (keeps every validation pixel: ~3 MB per image); 0 = exact")
     a = ap.parse_args()
 
     dev = torch.device(a.device)
     model = load_checkpoint(a.checkpoint, map_location=dev).to(dev)
-    _, _, x_test, y_test = load_pickle(a.data)
+    _, _, x_test, y_test = load_dataset(a.data, in_memory=a.in_memory)
     (x_val, y_val), (x_te, y_te) = split_test(x_test, y_test)
     fq = not a.no_fake_quant
 
-    results = {"checkpoint": str(a.checkpoint), "fake_quant": fq}
+    results = {"checkpoint": str(a.checkpoint), "fake_quant": fq,
+               "metric_bins": a.metric_bins or "exact"}
     for name, (x, y) in (("val", (x_val, y_val)), ("test", (x_te, y_te))):
-        results[name] = run(model, RFIDataset(x, y, fake_quant=fq), dev, a.batch_size)
+        results[name] = run(model, RFIDataset(x, y, fake_quant=fq), dev, a.batch_size,
+                            a.metric_bins or None)
         r = results[name]
         print(f"{name:5s} AUROC {r['auroc']:.4f}  AUPRC {r['auprc']:.4f}  F1 {r['f1']:.4f}")
 

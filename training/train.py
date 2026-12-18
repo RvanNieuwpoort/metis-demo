@@ -31,7 +31,7 @@ from torch.utils.data import DataLoader
 from torchmetrics.classification import BinaryAUROC, BinaryAveragePrecision, BinaryF1Score
 from tqdm import tqdm
 
-from dataset import DEFAULT_DATASET, RFIDataset, load_pickle, split_test
+from dataset import DEFAULT_DATASET, RFIDataset, head, load_dataset, split_test
 from model import ComboLoss, build_model
 
 
@@ -54,7 +54,12 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--no-fake-quant", action="store_true", help="train without int8 fake quant")
     ap.add_argument("--no-pretrained", action="store_true", help="no ImageNet encoder weights")
     ap.add_argument("--resume", type=Path, help="checkpoint to continue from")
-    ap.add_argument("--limit", type=int, help="use only N training samples (smoke test)")
+    ap.add_argument("--limit", type=int, help="use only the first N training samples")
+    ap.add_argument("--in-memory", action="store_true",
+                    help="load the whole dataset into RAM (~13 GB) instead of memory-mapping it")
+    ap.add_argument("--metric-bins", type=int, default=0,
+                    help="compute AUROC/AUPRC on N probability bins (constant memory) instead of "
+                         "exactly (keeps every validation pixel: ~3 MB per image); 0 = exact")
     return ap.parse_args()
 
 
@@ -77,9 +82,9 @@ def main() -> None:
     use_amp = dev.type == "cuda" and not a.no_amp
     a.out.mkdir(parents=True, exist_ok=True)
 
-    x_train, y_train, x_test, y_test = load_pickle(a.data)
+    x_train, y_train, x_test, y_test = load_dataset(a.data, in_memory=a.in_memory)
     if a.limit:
-        x_train, y_train = x_train[: a.limit], y_train[: a.limit]
+        x_train, y_train = head(x_train, a.limit), head(y_train, a.limit)
     (x_val, y_val), _ = split_test(x_test, y_test)
     print(f"train {len(x_train)}  val {len(x_val)}  device {dev}  amp {use_amp}", flush=True)
 
@@ -114,7 +119,9 @@ def main() -> None:
     run_model = model if a.no_compile else torch.compile(model)
     criterion = ComboLoss().to(dev)
     scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
-    metrics = [BinaryAUROC().to(dev), BinaryAveragePrecision().to(dev), BinaryF1Score().to(dev)]
+    bins = a.metric_bins or None
+    metrics = [BinaryAUROC(thresholds=bins).to(dev), BinaryAveragePrecision(thresholds=bins).to(dev),
+               BinaryF1Score().to(dev)]
 
     log_path = a.out / "train_log.csv"
     new_log = not log_path.exists()
