@@ -14,6 +14,11 @@ new rows and publishes the masks of the new rows only. Every row is thus
 classified with up to 511 rows of history as context, exactly like the
 512x512 training patches.
 
+Replay is the exception: its spectrograms are separate observations, and a window spanning
+two of them would show the model an artificial jump at the join. The replay source sends each
+spectrogram whole, one ahead of playback, and the model classifies it once as one 512x512
+input (as in training); the rows then get their mask from that result.
+
 Inference runs in a background thread (one job at a time) so that a slow
 model -- the CNN on a CPU takes 0.1-3 s per window -- never blocks control
 requests or the intake of new rows. Rows that arrive while the model is busy
@@ -117,6 +122,12 @@ class Pipeline:
         self.pending_gt: list[np.ndarray] = []
         self.pending_meta: Rows | None = None
         self.n_pending = 0
+        self.pending_parts: list[tuple[int | None, int, int]] = []  # (segment, first row, n)
+        # replay: whole spectrograms (normalised) waiting for / kept for their mask, and masks
+        self.seg_patches: dict[int, np.ndarray] = {}
+        self.seg_masks: dict[int, np.ndarray] = {}
+        self.mask_gen = 0  # bumped when the threshold changes: older segment results are stale
+        self._t_pub = time.monotonic()
         self.source_state: dict = {}
         self.error: str | None = None
         self.stats = {"rows_per_s": 0.0, "infer_ms": 0.0, "infer_per_s": 0.0, "dropped": 0,
@@ -159,6 +170,8 @@ class Pipeline:
             if "threshold" in local:
                 self.s.threshold = float(np.clip(local["threshold"], 0.01, 0.99))
                 self.segmenter.set_threshold(self.s.threshold)
+                self.seg_masks.clear()  # replay: classify the kept spectrograms again
+                self.mask_gen += 1
             if "infer_stride" in local:
                 self.s.infer_stride = int(np.clip(local["infer_stride"], 1, SPECTROGRAM_SIZE))
             remote = {k: v for k, v in req.items() if k not in PIPELINE_PARAMS}
@@ -187,8 +200,14 @@ class Pipeline:
             self.buffer.reset()
             self._clear_pending()
             self._row_times.clear()
+            self.seg_patches.clear()
+            self.seg_masks.clear()
         n = rows.db.shape[0]
-        self.buffer.push(normalize_db(rows.db))
+        for seg, patch in rows.patches:
+            self.seg_patches[seg] = normalize_db(patch)
+        if rows.segment is None:
+            self.buffer.push(normalize_db(rows.db))
+        self.pending_parts.append((rows.segment, rows.segment_row, n))
         self.pending_power.append(db_to_display(rows.db))
         if rows.gt is not None:
             self.pending_gt.append(rows.gt)
@@ -205,9 +224,13 @@ class Pipeline:
 
     def _clear_pending(self) -> None:
         self.pending_power, self.pending_gt, self.n_pending = [], [], 0
+        self.pending_parts = []
 
     def maybe_infer(self) -> None:
         """Start an inference job when enough new rows are pending and the model is idle."""
+        if self.seg_patches:
+            self._infer_segments()
+            return
         if self.job is not None or self.n_pending == 0:
             return
         stride = 1 if self.mode == "sweep" else self.s.infer_stride
@@ -223,11 +246,36 @@ class Pipeline:
         # the pending rows are the newest n rows of this snapshot of the window
         x = self.buffer.view().copy()
         self.job_meta = {
+            "kind": "window",
             "power": power[-n:], "gt": gt[-n:] if gt is not None and len(gt) >= n else None,
             "n": n, "meta": meta, "epoch": self.epoch, "filled": self.buffer.filled,
         }
         self._clear_pending()
         self.job = self.executor.submit(self._timed_predict, x)
+
+    def _infer_segments(self) -> None:
+        """Replay: publish the pending rows once their spectrogram's mask is known, and
+        classify the next whole spectrogram that has no mask yet."""
+        stride = self.s.infer_stride
+        stale = time.monotonic() - self._t_pub > 0.5
+        if (self.n_pending and (self.n_pending >= stride or stale)
+                and all(seg in self.seg_masks for seg, _, _ in self.pending_parts)):
+            mask = np.concatenate([self.seg_masks[seg][r0:r0 + n]
+                                   for seg, r0, n in self.pending_parts])
+            power = np.concatenate(self.pending_power)
+            gt = np.concatenate(self.pending_gt) if self.pending_gt else None
+            meta, current = self.pending_meta, self.pending_parts[-1][0]
+            self._clear_pending()
+            self._publish(power, mask, gt, meta, filled=SPECTROGRAM_SIZE)
+            for d in (self.seg_patches, self.seg_masks):  # finished spectrograms
+                for seg in [s for s in d if s < current]:
+                    del d[seg]
+        if self.job is None:
+            todo = sorted(s for s in self.seg_patches if s not in self.seg_masks)
+            if todo:
+                self.job_meta = {"kind": "segment", "segment": todo[0], "epoch": self.epoch,
+                                 "gen": self.mask_gen}
+                self.job = self.executor.submit(self._timed_predict, self.seg_patches[todo[0]])
 
     def _timed_predict(self, x: np.ndarray) -> tuple[np.ndarray, float]:
         t0 = time.perf_counter()
@@ -248,24 +296,29 @@ class Pipeline:
             return
         if jm["epoch"] != self.epoch:
             return  # retuned while the model was running: these rows are obsolete
-        n = jm["n"]
-        mask_new = mask[-n:]
         now = time.monotonic()
         self.stats["infer_ms"] = _ema(self.stats["infer_ms"], 1e3 * infer_s, 0.2)
         self.stats["infer_per_s"] = _ema(self.stats["infer_per_s"],
                                          1.0 / max(now - self._t_infer, 1e-3), 0.2)
-        self.stats["flagged_pct"] = float(100.0 * mask_new.mean())
         self._t_infer = now
+        if jm["kind"] == "segment":
+            if jm["gen"] == self.mask_gen and jm["segment"] in self.seg_patches:
+                self.seg_masks[jm["segment"]] = mask
+            return
+        n = jm["n"]
+        self._publish(jm["power"], mask[-n:], jm["gt"], jm["meta"], jm["filled"])
 
-        meta = jm["meta"]
+    def _publish(self, power, mask, gt, meta: Rows, filled: int) -> None:
+        self.stats["flagged_pct"] = float(100.0 * mask.mean())
         batch = protocol.Batch(
             row_id=self.row_id, mode=meta.mode, f_start=meta.f_start, f_step=meta.f_step,
-            epoch=meta.epoch, ts=meta.ts, power=jm["power"], mask=mask_new, gt=jm["gt"],
+            epoch=meta.epoch, ts=meta.ts, power=power, mask=mask, gt=gt,
             stats={**self.stats, "backend": self.segmenter.name, "source": self.s.source,
-                   "db_offset": round(meta.db_offset, 2), "filled": jm["filled"]},
+                   "db_offset": round(meta.db_offset, 2), "filled": filled},
         )
         self.pub.send_multipart(protocol.encode(batch))
-        self.row_id += n
+        self.row_id += len(power)
+        self._t_pub = time.monotonic()
 
     def run(self) -> None:
         LOG.info("publishing on tcp://%s:%d, control on :%d", self.s.bind_host, self.s.data_port,

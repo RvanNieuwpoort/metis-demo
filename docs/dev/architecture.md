@@ -58,6 +58,16 @@ older rows of context, but without any *future* context. The training patches we
 A causal latency/quality trade-off is possible: publish row *r* only after it has *k* rows of
 future context. This is not implemented, but would be a small change in `maybe_infer`.
 
+**Replay is different.** Its spectrograms are separate observations played one after the
+other. A sliding window would span the join of two of them, and the level jump there looks
+like broadband RFI to the model (it flagged 2.7% of the clean pixels near joins, against 0.2%
+elsewhere). So `ReplaySource` sends each spectrogram whole in `Rows.patches`, one ahead of
+playback, and tags its rows with `segment`/`segment_row`. The pipeline classifies each whole
+spectrogram once (`_infer_segments`), exactly like training and `evaluate.py`, and publishes
+the rows with the matching slice of that mask. A threshold change re-classifies the current
+and next spectrogram. `tests/test_pipeline.py::test_replay_classifies_whole_spectrograms`
+checks that the model never gets a mixed window.
+
 ## Threading and back-pressure
 
 Nothing in the pipeline blocks on a slow consumer:

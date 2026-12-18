@@ -139,3 +139,60 @@ def test_slow_model_does_not_block_control():
         p.close()
         sub.close(0)
         req.close(0)
+
+
+class RecordingSegmenter(BaselineSegmenter):
+    """Deterministic stand-in for the CNN that remembers every input it was given."""
+
+    name = "recording"
+
+    def __init__(self):
+        super().__init__()
+        self.inputs = []
+
+    def predict(self, x):
+        self.inputs.append(x.copy())
+        return x > 0.0
+
+
+def test_replay_classifies_whole_spectrograms(tmp_path):
+    """Replay must never show the model a window that spans two separate spectrograms."""
+    from rfi.preprocess import normalize_db
+
+    rng = np.random.default_rng(0)
+    n, size = 3, 512
+    db = (rng.normal(61, 2, (n, size, size)) + 8 * np.arange(n)[:, None, None]).astype(np.float16)
+    path = tmp_path / "replay.npz"
+    np.savez(path, db=db, mask=np.zeros((n, size, size), np.uint8))
+    s = Settings(source="replay", bind_host="127.0.0.1", data_port=free_port(),
+                 control_port=free_port(), replay_rate=2000, replay_path=path)
+    seg = RecordingSegmenter()
+    p = Pipeline(s, segmenter=seg)
+    t = threading.Thread(target=p.run, daemon=True)
+    ctx = zmq.Context.instance()
+    sub = ctx.socket(zmq.SUB)
+    sub.setsockopt(zmq.SUBSCRIBE, b"")
+    sub.connect(f"tcp://127.0.0.1:{s.data_port}")
+    time.sleep(0.3)  # let the subscription settle before data flows
+    t.start()
+    try:
+        masks = []
+        t0 = time.time()
+        while time.time() - t0 < 20 and sum(len(m) for m in masks) < n * size:
+            if sub.poll(200):
+                masks.append(protocol.decode(sub.recv_multipart()).mask)
+    finally:
+        p.running = False
+        t.join(timeout=5)
+        p.close()
+        sub.close(0)
+    expected = [normalize_db(d.astype(np.float32)) for d in db]
+    # every model input is one whole spectrogram, never a mix of two
+    assert seg.inputs
+    for x in seg.inputs:
+        assert any(np.array_equal(x, e) for e in expected)
+    # and the published rows carry exactly that spectrogram's mask, in order
+    got = np.concatenate(masks)
+    assert len(got) >= n * size
+    want = np.concatenate([e > 0.0 for e in expected])
+    np.testing.assert_array_equal(got[:n * size], want)

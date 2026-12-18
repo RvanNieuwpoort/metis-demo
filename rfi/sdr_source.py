@@ -23,7 +23,7 @@ import logging
 import math
 import queue
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -47,6 +47,12 @@ class Rows:
     ts: float
     gt: np.ndarray | None = None  # bool (n, width) ground truth, if known
     db_offset: float = 0.0  # level offset in use (for the UI)
+    #: replay: the separate spectrogram (counted from 0, not wrapped) these rows belong to, and
+    #: the index of the first row in it. The pipeline then classifies whole spectrograms.
+    segment: int | None = None
+    segment_row: int = 0
+    #: replay: whole spectrograms (segment, model-domain dB 512x512) to classify, sent ahead
+    patches: list = field(default_factory=list)
 
 
 class Source:
@@ -430,8 +436,12 @@ class ReplaySource(Source):
 
     Reads the ``replay_test.npz`` written by ``training/make_subsets.py``:
     ``db`` float16 (N, 512, 512) in dB and ``mask`` uint8 (N, 512, 512).
-    Spectrograms are concatenated along time, so the model sees each one
-    scroll by. Frequency axis is unknown (shown as channel numbers).
+    The spectrograms are shown one after the other, scrolling row by row. They are separate
+    observations, so the model must not see a window that spans two of them: the jump at the
+    join looks like broadband RFI. Each spectrogram is therefore sent whole (``Rows.patches``,
+    one ahead of playback) and classified as one 512x512 input, exactly as in training and
+    evaluation; its rows carry ``segment``/``segment_row`` so the pipeline can pick their mask.
+    Frequency axis is unknown (shown as channel numbers).
     """
 
     modes = ("replay",)
@@ -446,8 +456,9 @@ class ReplaySource(Source):
             self.db_all = self.db_all[..., 0]
             self.mask_all = self.mask_all[..., 0]
         self.rate = settings.replay_rate
-        self.i = 0  # spectrogram index
+        self.k = 0  # spectrogram counter (segment id); the data index is k % N
         self.r = 0  # row within it
+        self.sent = -1  # highest segment whose whole spectrogram was sent ahead
         self.epoch = 0
         self.level = dsp.LevelControl(0.0)
         self._t_next = time.monotonic()
@@ -459,26 +470,29 @@ class ReplaySource(Source):
 
     def state(self) -> dict:
         return {**super().state(), "tunable": False, "db_offset": self.level.db_offset, "auto_level": False,
-                "spectrogram": self.i, "n_spectrograms": len(self.db_all)}
+                "spectrogram": self.k % len(self.db_all), "n_spectrograms": len(self.db_all)}
 
     def read(self) -> Rows:
-        n_rows = min(64, max(1, int(self.rate * 0.05)))
+        # never across two spectrograms
+        n_rows = min(64, max(1, int(self.rate * 0.05)), SPECTROGRAM_SIZE - self.r)
         self._t_next = max(self._t_next, time.monotonic() - 0.5) + n_rows / self.rate
         delay = self._t_next - time.monotonic()
         if delay > 0:
             time.sleep(delay)
-        dbs, gts = [], []
-        while len(dbs) < n_rows:
-            take = min(n_rows - len(dbs), SPECTROGRAM_SIZE - self.r)
-            dbs.extend(self.db_all[self.i, self.r:self.r + take].astype(np.float32))
-            gts.extend(self.mask_all[self.i, self.r:self.r + take])
-            self.r += take
-            if self.r >= SPECTROGRAM_SIZE:
-                self.r = 0
-                self.i = (self.i + 1) % len(self.db_all)
-        db = self.level.apply(np.stack(dbs))
+        n = len(self.db_all)
+        # the current and the next spectrogram, so the next mask is ready before it plays
+        patches = [(k, self.level.apply(self.db_all[k % n].astype(np.float32)))
+                   for k in (self.k, self.k + 1) if k > self.sent]
+        self.sent = max(self.sent, self.k + 1)
+        seg, r0 = self.k, self.r
+        db = self.level.apply(self.db_all[seg % n, r0:r0 + n_rows].astype(np.float32))
+        gt = self.mask_all[seg % n, r0:r0 + n_rows]
+        self.r += n_rows
+        if self.r >= SPECTROGRAM_SIZE:
+            self.r, self.k = 0, self.k + 1
         return Rows(db=db, mode="replay", f_start=0.0, f_step=0.0, epoch=self.epoch,
-                    ts=time.time(), gt=np.stack(gts), db_offset=self.level.db_offset)
+                    ts=time.time(), gt=gt, db_offset=self.level.db_offset,
+                    segment=seg, segment_row=r0, patches=patches)
 
 
 # ----------------------------------------------------------------------------
