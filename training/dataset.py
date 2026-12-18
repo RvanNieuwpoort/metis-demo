@@ -24,6 +24,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import _env  # noqa: F401,I001  (clear message when PyTorch is missing)
 import numpy as np
 import torch
 from sklearn.model_selection import train_test_split

@@ -64,8 +64,17 @@ EXTRA="--no-compile --epochs 15 --warmup-epochs 2 --patience 3 --metric-bins 200
 ```
 
 Add `--limit 2000` to `EXTRA` to train on the first 2000 spectrograms only: about twice as fast,
-at some cost in quality. On the CPU, `setup_env.sh` still installs the CUDA build of PyTorch,
-which also runs on a CPU but is a larger download.
+at some cost in quality. Without an NVIDIA GPU, `setup_env.sh` installs the CPU build of
+PyTorch, which is a much smaller download.
+
+To run single steps by hand, activate the training environment first. The demo's `.venv` has
+no PyTorch:
+
+```bash
+training/setup_env.sh                # once
+source .venv-train/bin/activate
+python training/train.py --no-compile --epochs 15 --warmup-epochs 2 --batch-size 8
+```
 
 ## Result
 

@@ -55,6 +55,7 @@ The web UI shows pipeline errors in a red banner under the header.
 
 | Symptom | Cause / fix |
 |---|---|
+| `torch ... not installed in this Python` | You ran a training script outside the training environment. Run `training/setup_env.sh` once, then `source .venv-train/bin/activate`, or use `training/run_all.sh`. |
 | `not enough free RAM` | Only with `--in-memory`. Leave it out: the dataset is memory-mapped by default and needs little RAM. |
 | `cannot memory-map this dataset` | The pickle is not a protocol 3–5 pickle of numpy arrays. Use `--in-memory` on a machine with ≥ 16 GB free. |
 | Training is slow and the disk is busy all the time | The dataset is read from disk on demand. Put it on a local SSD (under WSL: in the Linux file system, not `/mnt/c`), or use `--in-memory` if you have ≥ 16 GB free. |

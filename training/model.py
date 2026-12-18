@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from pathlib import Path
 
+import _env  # noqa: F401,I001  (clear message when PyTorch is missing)
 import segmentation_models_pytorch as smp
 import torch
 import torch.nn as nn

@@ -26,6 +26,7 @@ import shutil
 import time
 from pathlib import Path
 
+import _env  # noqa: F401,I001  (clear message when PyTorch is missing)
 import torch
 from torch.utils.data import DataLoader
 from torchmetrics.classification import BinaryAUROC, BinaryAveragePrecision, BinaryF1Score

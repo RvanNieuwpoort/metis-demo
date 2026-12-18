@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
-# Create the training environment on a Linux machine with an NVIDIA GPU.
+# Create the training environment (.venv-train) on Linux, with or without an NVIDIA GPU.
 #
-#   training/setup_env.sh                 # CUDA 12.4 wheels (default)
-#   CUDA=cu121 training/setup_env.sh      # other CUDA wheel index (cu118, cu121, cu124, cu126, ...)
+#   training/setup_env.sh                 # CUDA 12.4 wheels with a GPU, CPU wheels without
+#   CUDA=cu121 training/setup_env.sh      # other wheel index (cu118, cu121, cu124, cu126, cpu, ...)
 #
 # Uses uv if available (fast), otherwise python3 -m venv + pip. Creates .venv-train/ in the repo root.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CUDA="${CUDA:-cu124}"
 PY="${PYTHON:-python3.11}"
 VENV=.venv-train
 
-if ! command -v nvidia-smi >/dev/null; then
-  echo "WARNING: nvidia-smi not found - training on CPU is very slow." >&2
-else
+if command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
   nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
+  CUDA="${CUDA:-cu124}"
+else
+  # no NVIDIA GPU: the CPU build of PyTorch is ~10x smaller than the CUDA one
+  CUDA="${CUDA:-cpu}"
+  echo "No NVIDIA GPU found: installing the CPU build of PyTorch (training will be slow," \
+       "see docs/user/02-training.md#training-on-a-cpu)." >&2
 fi
 
 if command -v uv >/dev/null; then
@@ -27,7 +30,7 @@ else
   PIP="$VENV/bin/python -m pip install"
 fi
 
-# CUDA build of torch first, so the [train] extra does not pull a CPU-only wheel
+# torch from the chosen wheel index first, so the [train] extra does not pull another build
 $PIP torch torchvision --index-url "https://download.pytorch.org/whl/${CUDA}"
 $PIP -e ".[train]"
 

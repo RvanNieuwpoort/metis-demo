@@ -16,6 +16,7 @@ import argparse
 import json
 from pathlib import Path
 
+import _env  # noqa: F401,I001  (clear message when PyTorch is missing)
 import numpy as np
 import torch
 from torch.utils.data import DataLoader
