@@ -16,6 +16,11 @@ const COLORS = {
   axis: CSS.getPropertyValue("--axis").trim() || "#474747",
   rfi: [0xe7, 0x66, 0x24],
   gt: [0x98, 0x87, 0xef],
+  // CNN vs ground truth. A bluish green and an orange-ish red stay apart for red-green
+  // colour-blind viewers; checked with the dataviz palette validator on the dark surface.
+  tp: [0x40, 0xb2, 0x76],   // green: RFI in both
+  fp: [0x4a, 0x7f, 0xf0],   // blue: flagged by the CNN only
+  fn: [0xc8, 0x38, 0x2c],   // red: missed by the CNN
 };
 
 // Single-hue (blue) sequential ramp, dark (low power) -> light (high power).
@@ -42,9 +47,10 @@ const S = {
   rowTime: new Float64Array(H).fill(NaN), filled: 0,
   view: "overlay", alpha: 0.6, hover: null, dirty: true,
   flagHist: [], lastStats: {}, serverState: null, lastUserInput: 0,
+  score: null,   // CNN vs ground truth over the visible history: {tp, fp, fn, f1}
 };
 const layers = {};
-for (const k of ["pow", "mask", "clean", "gt"]) {
+for (const k of ["pow", "mask", "gt", "diff"]) {
   const c = document.createElement("canvas");
   c.width = S.W; c.height = H;
   layers[k] = c;
@@ -96,11 +102,11 @@ function toast(msg) {
 function resetHistory(h) {
   S.epoch = h.epoch; S.mode = h.mode; S.W = h.width; S.fStart = h.f_start; S.fStep = h.f_step;
   S.pow = new Uint8Array(H * S.W); S.mask = new Uint8Array(H * S.W); S.gt = new Uint8Array(H * S.W);
-  S.rowTime.fill(NaN); S.filled = 0;
+  S.rowTime.fill(NaN); S.filled = 0; S.score = null;
   for (const c of Object.values(layers)) {
     c.width = S.W; c.height = H;
     const x = c.getContext("2d"); x.fillStyle = SURFACE; x.fillRect(0, 0, S.W, H);
-    if (c === layers.mask || c === layers.gt) x.clearRect(0, 0, S.W, H);
+    if (c !== layers.pow) x.clearRect(0, 0, S.W, H);
   }
   updateTitles();
 }
@@ -138,10 +144,11 @@ function onBatch(buf) {
       const P = imgs.pow.data; P[p] = r; P[p + 1] = gg; P[p + 2] = b; P[p + 3] = 255;
       const M = imgs.mask.data;
       if (m) { M[p] = COLORS.rfi[0]; M[p + 1] = COLORS.rfi[1]; M[p + 2] = COLORS.rfi[2]; M[p + 3] = 255; }
-      const C = imgs.clean.data;             // "cleaned": flagged pixels blanked
-      if (m) { C[p] = 0x19; C[p + 1] = 0x19; C[p + 2] = 0x19; } else { C[p] = r; C[p + 1] = gg; C[p + 2] = b; }
-      C[p + 3] = 255;
       if (g) { const G = imgs.gt.data; G[p] = COLORS.gt[0]; G[p + 1] = COLORS.gt[1]; G[p + 2] = COLORS.gt[2]; G[p + 3] = 255; }
+      if (m || g) {                           // difference: true negatives stay transparent
+        const col = m && g ? COLORS.tp : m ? COLORS.fp : COLORS.fn, D = imgs.diff.data;
+        D[p] = col[0]; D[p + 1] = col[1]; D[p + 2] = col[2]; D[p + 3] = 255;
+      }
     }
   }
   for (const k in layers) {
@@ -154,12 +161,25 @@ function onBatch(buf) {
     x.putImageData(imgs[k], 0, 0);
   }
   S.filled = Math.min(H, S.filled + n);
+  if (gt) S.score = scoreVisible();
 
   S.flagHist.push(h.stats.flagged_pct);
   if (S.flagHist.length > 300) S.flagHist.shift();
   S.lastStats = h.stats;
   updateStats(h.stats);
   S.dirty = true;
+}
+
+// Pixel counts and F1 of the CNN against the ground truth, over the rows on screen.
+function scoreVisible() {
+  let tp = 0, fp = 0, fn = 0;
+  const end = displayRows() * S.W;
+  for (let i = 0; i < end; i++) {
+    const m = S.mask[i], g = S.gt[i];
+    if (m) { if (g) tp++; else fp++; } else if (g) fn++;
+  }
+  const f1 = tp + fp + fn ? (2 * tp) / (2 * tp + fp + fn) : NaN;
+  return { tp, fp, fn, f1 };
 }
 
 // ---------------------------------------------------------------- rendering
@@ -170,12 +190,16 @@ function panels() {
   const list = S.view === "overlay"
     ? [{ kind: "overlay", title: null }]
     : [{ kind: "pow", title: "Spectrogram (model input)" }, { kind: "mask", title: `RFI mask (${backendLabel()})` },
-       { kind: "clean", title: "Cleaned (flagged data removed)" },
-       ...(S.hasGt ? [{ kind: "gt", title: "Ground truth" }] : [])];
+       ...(S.hasGt ? [{ kind: "gt", title: "Ground truth" }, { kind: "diff", title: diffTitle() }] : [])];
   const n = list.length;
   const pw = (W - M.left - M.right - M.gap * (n - 1)) / n, ph = Hh - M.top - M.bottom;
   list.forEach((p, i) => Object.assign(p, { x: M.left + i * (pw + M.gap), y: M.top, w: pw, h: ph }));
   return list;
+}
+
+function diffTitle() {
+  const sc = S.score;
+  return sc && !Number.isNaN(sc.f1) ? `Mask vs ground truth · F1 ${sc.f1.toFixed(2)}` : "Mask vs ground truth";
 }
 
 function render() {
@@ -223,6 +247,8 @@ function drawFreqAxis(p) {
   if (S.fStep === 0) {                       // replay: channel numbers
     for (let ch = 0; ch <= W; ch += 128) {
       const x = p.x + (ch / W) * p.w;
+      // the end labels sit inside the panel, so they don't run into the next panel's labels
+      c.textAlign = ch === 0 ? "left" : ch === W ? "right" : "center";
       c.fillText(String(ch), x, p.y + p.h + 16);
     }
     c.textAlign = "right"; c.fillText("channel", p.x + p.w, p.y + p.h + 28);
@@ -313,6 +339,7 @@ plot.addEventListener("mousemove", (ev) => {
     `<div><span class="k">Level </span>${v === 0 ? "≤ 43" : v === 255 ? "≥ 90" : db.toFixed(1)} dB</div>` +
     `<div><span class="k">CNN </span>${S.mask[i] ? "RFI" : "clean"}` +
     (S.hasGt ? ` · <span class="k">truth </span>${S.gt[i] ? "RFI" : "clean"}` : "") + `</div>` +
+    (S.hasGt && S.view === "split" ? `<div><span class="k">Result </span>${outcome(S.mask[i], S.gt[i])}</div>` : "") +
     (S.fStep && S.mode ? `<div class="k">click to zoom here</div>` : "");
   tip.hidden = false;
   const wrap = $("plot-wrap").getBoundingClientRect();
@@ -338,8 +365,12 @@ function updateTitles() {
   $("hint").hidden = !canTune();
   for (const b of document.querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === S.mode);
 }
-function updateLegend() {   // ground truth is only drawn in the side-by-side view
-  $("legend-gt").hidden = !(S.hasGt && S.view === "split");
+function outcome(m, g) {
+  return m && g ? "true positive" : m ? "false positive" : g ? "false negative" : "true negative";
+}
+function updateLegend() {   // ground truth and the comparison are only drawn in the side-by-side view
+  const on = S.hasGt && S.view === "split";
+  for (const id of ["legend-gt", "legend-tp", "legend-fp", "legend-fn"]) $(id).hidden = !on;
 }
 function backendLabel() {
   const b = S.serverState?.backend;

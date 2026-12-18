@@ -30,7 +30,7 @@ newest data on top.
 | View | Shows |
 |---|---|
 | Overlay | spectrogram with the RFI mask drawn on top (adjustable opacity) |
-| Side by side | spectrogram · RFI mask · *cleaned* data (flagged pixels removed) · ground truth (replay/synthetic sources only) |
+| Side by side | spectrogram · RFI mask. With the replay and synthetic sources also the ground truth, and a comparison of mask and ground truth: **green** = true positive (RFI in both), **blue** = false positive (flagged, but not RFI), **red** = false negative (RFI that was missed). Its title shows the F1 score over the rows on screen; hovering a pixel names its outcome. |
 
 **Modes**
 

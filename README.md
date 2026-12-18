@@ -6,9 +6,9 @@ The spectrum is shown as a scrolling time–frequency waterfall in a web browser
 (MobileNetV2 encoder) on an Axelera Metis AIPU** segments every pixel as *RFI* or *clean*, live.
 The model is trained on LOFAR observations.
 
-![Web UI: side-by-side view of spectrogram, RFI mask, cleaned data and ground truth](docs/img/ui-split.png)
+![Web UI: side-by-side view of spectrogram, RFI mask, ground truth and their comparison](docs/img/ui-split.png)
 
-*Web UI in dev mode (simulated FM band, classical baseline flagger): spectrogram · RFI mask · cleaned data · ground truth.*
+*Web UI in dev mode (replay of LOFAR test data, CNN on the CPU): spectrogram · CNN mask · expert ground truth · comparison (green: true positive, blue: false positive, red: false negative).*
 
 ```
 RTL-SDR ─USB─► Metis Dev System (Arduino Portenta X8 + Metis AIPU)

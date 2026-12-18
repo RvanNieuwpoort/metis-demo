@@ -13,6 +13,9 @@
   --accent: #338ced;      /* blue, also the power ramp hue */
   --rfi: #e76624;         /* orange: CNN flags */
   --gt: #9887ef;          /* violet: ground truth */
+  --tp: #40b276;          /* green: CNN and ground truth agree on RFI */
+  --fp: #4a7ff0;          /* blue: CNN only */
+  --fn: #c8382c;          /* red: ground truth only (missed) */
   --good: #0aac23;
   --critical: #dc3c3d;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -59,6 +62,9 @@ main { display: grid; grid-template-columns: 1fr 300px; gap: 16px; padding: 16px
 .swatch { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
 .swatch-rfi { background: var(--rfi); }
 .swatch-gt { background: var(--gt); }
+.swatch-tp { background: var(--tp); }
+.swatch-fp { background: var(--fp); }
+.swatch-fn { background: var(--fn); }
 .legend-label { font-variant-numeric: tabular-nums; }
 
 .plot-wrap { position: relative; flex: 1; min-height: 300px; }

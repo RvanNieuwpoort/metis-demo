@@ -109,6 +109,17 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="RFI demo", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def revalidate(request, call_next):
+    """Let browsers keep the page and its files, but check with the server on every load
+    (cheap: unchanged files get a 304). Without this, a browser may keep running an old
+    app.js after an update until the cache is cleared by hand."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/")
 async def index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
