@@ -84,9 +84,15 @@ import torch, segmentation_models_pytorch as smp
 print("torch", torch.__version__, "CUDA available:", torch.cuda.is_available(),
       torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")
 print("segmentation_models_pytorch", smp.__version__)
-import os
+import os, sysconfig
 if torch.version.cuda and not torch.cuda.is_available() and not os.environ.get("FOR_GPU"):
     print("WARNING: this is a CUDA build of PyTorch but no GPU is usable; check the driver.")
+inc = sysconfig.get_paths()["include"]
+if not os.path.exists(os.path.join(inc, "Python.h")):
+    print(f"NOTE: this Python has no development headers ({inc}/Python.h), so torch.compile\n"
+          "      (Triton) cannot be used: training runs without it, somewhat slower. To enable\n"
+          "      it, install python3-devel / python3-dev, or install uv and re-create the\n"
+          "      environment (rm -rf .venv-train): curl -LsSf https://astral.sh/uv/install.sh | sh")
 PY
 echo
 echo "Environment ready. Before running training scripts by hand:"

@@ -107,7 +107,10 @@ needed. Then it trains, evaluates and exports to `artifacts/`, as `run_all.sh` d
 - **`STAGE=1`** copies the dataset to the node's local disk (`$SLURM_TMPDIR` or `$TMPDIR`)
   before training, and deletes it afterwards. The dataset is read at random during training,
   which is faster from a local disk than from a parallel file system.
-- **`torch.compile` fails** on the node (no C compiler)? Add `EXTRA="--no-compile"`.
+- **`torch.compile`** (Triton) needs the Python development headers and a C compiler on the
+  GPU node. If they are missing, training says so and runs without compilation, which is a bit
+  slower but gives the same result. See [troubleshooting](troubleshooting.md) to enable it.
+  `EXTRA="--no-compile"` skips the attempt.
 - The Python environment, the Hugging Face cache (`~/.cache/huggingface`, or `$HF_HOME`) and
   the repository must be on file systems the GPU nodes can read.
 

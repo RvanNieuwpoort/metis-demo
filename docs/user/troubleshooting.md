@@ -56,6 +56,8 @@ The web UI shows pipeline errors in a red banner under the header.
 | Symptom | Cause / fix |
 |---|---|
 | `torch ... not installed in this Python` | You ran a training script outside the training environment. Run `training/setup_env.sh` once, then `source .venv-train/bin/activate`, or use `training/run_all.sh`. |
+| `Python.h: No such file or directory` (from Triton / `torch.compile`) | The Python behind `.venv-train` has no development headers. Training now notices this and continues without `torch.compile`, which is a bit slower but gives the same result. To get compilation back, install `python3-devel` (RHEL) / `python3-dev` (Debian), or install [uv](https://docs.astral.sh/uv/), whose Pythons include the headers (`curl -LsSf https://astral.sh/uv/install.sh \| sh`), and re-create the environment (`rm -rf .venv-train`). |
+| `torch.compile failed` warning | Compilation failed for another reason (often no C compiler on the GPU node: `module load GCC` in the job script). Training continues without it. |
 | `not enough free RAM` | Only with `--in-memory`. Leave it out: the dataset is memory-mapped by default and needs little RAM. |
 | `cannot memory-map this dataset` | The pickle is not a protocol 3–5 pickle of numpy arrays. Use `--in-memory` on a machine with ≥ 16 GB free. |
 | Training is slow and the disk is busy all the time | The dataset is read from disk on demand. Put it on a local SSD (under WSL: in the Linux file system, not `/mnt/c`), or use `--in-memory` if you have ≥ 16 GB free. |

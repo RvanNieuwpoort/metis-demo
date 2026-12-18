@@ -24,7 +24,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+import importlib.util
+import os
 import shutil
+import sysconfig
 import time
 from pathlib import Path
 
@@ -65,6 +68,27 @@ def parse_args() -> argparse.Namespace:
                     help="compute AUROC/AUPRC on N probability bins (constant memory) instead of "
                          "exactly (keeps every validation pixel: ~3 MB per image); 0 = exact")
     return ap.parse_args()
+
+
+def compile_problem(dev: torch.device) -> str | None:
+    """Why ``torch.compile`` cannot work here, or None. It generates and compiles C code at run
+    time (Triton kernels on a GPU, C++ on a CPU), which needs the Python headers and a compiler.
+    """
+    include = sysconfig.get_paths().get("include", "")
+    if not os.path.exists(os.path.join(include, "Python.h")):
+        return (f"Python.h is missing in {include} (Python development headers). Install them "
+                "(python3-devel / python3-dev), load a Python module that has them, or create "
+                ".venv-train with uv (its Pythons include them)")
+    if dev.type == "cuda":
+        if importlib.util.find_spec("triton") is None:
+            return "Triton is not installed"
+        if not (os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc")
+                or shutil.which("clang")):
+            return "no C compiler (gcc/cc/clang) on PATH; e.g. module load GCC"
+    elif not (os.environ.get("CXX") or shutil.which("g++") or shutil.which("c++")
+              or shutil.which("clang++")):
+        return "no C++ compiler (g++/c++/clang++) on PATH"
+    return None
 
 
 def evaluate(model, loader, device, metrics) -> tuple[float, float, float]:
@@ -135,7 +159,23 @@ def main() -> None:
 
     if dev.type == "cuda":
         torch.set_float32_matmul_precision("high")
-    run_model = model if a.no_compile else torch.compile(model)
+    run_model = model
+    if not a.no_compile:
+        problem = compile_problem(dev)
+        if problem:
+            print(f"WARNING: not using torch.compile: {problem}. Training continues without it "
+                  "(slower, same result); --no-compile silences this.", flush=True)
+        else:
+            run_model = torch.compile(model)
+    compile_checked = run_model is model  # becomes True once a compiled step has succeeded
+
+    def no_compile_fallback(e: Exception) -> None:
+        nonlocal run_model
+        msg = str(e).strip().splitlines()[0][:300] if str(e).strip() else ""
+        print(f"\nWARNING: torch.compile failed ({type(e).__name__}: {msg}). Continuing without "
+              "it (slower, same result); use --no-compile to skip the attempt.", flush=True)
+        run_model = model
+        torch._dynamo.reset()
     criterion = ComboLoss().to(dev)
     bins = a.metric_bins or None
     metrics = [BinaryAUROC(thresholds=bins).to(dev), BinaryAveragePrecision(thresholds=bins).to(dev),
@@ -172,7 +212,15 @@ def main() -> None:
             y = y.to(dev, non_blocking=True).unsqueeze(1)
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast(dev.type, dtype=torch.float16, enabled=use_amp):
-                loss = criterion(run_model(x), y)
+                try:
+                    out = run_model(x)
+                except Exception as e:  # noqa: BLE001 - compile errors surface on the first call
+                    if compile_checked:
+                        raise
+                    no_compile_fallback(e)
+                    out = run_model(x)
+                compile_checked = True
+                loss = criterion(out, y)
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
@@ -181,7 +229,13 @@ def main() -> None:
         scheduler.step()
         train_loss = running / len(train_loader)
 
-        auroc, auprc, f1 = evaluate(run_model, val_loader, dev, metrics)
+        try:
+            auroc, auprc, f1 = evaluate(run_model, val_loader, dev, metrics)
+        except Exception as e:  # noqa: BLE001 - the no_grad graph is compiled separately
+            if run_model is model:
+                raise
+            no_compile_fallback(e)
+            auroc, auprc, f1 = evaluate(run_model, val_loader, dev, metrics)
         comp = 0.2 * auroc + 0.4 * auprc + 0.4 * f1
         dt = time.time() - t0
         w.writerow([epoch + 1, f"{lr:.3e}", f"{train_loss:.5f}", f"{auroc:.4f}", f"{auprc:.4f}",
