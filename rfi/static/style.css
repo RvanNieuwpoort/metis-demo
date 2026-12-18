@@ -108,6 +108,7 @@ button:disabled { opacity: .4; cursor: default; }
 button.wide { width: 100%; margin-top: 8px; }
 button .ico { font-size: 10px; letter-spacing: -1px; vertical-align: 1px; }
 #btn-pause[aria-pressed="true"] { border-color: var(--warning); }
+.legend-item.off { opacity: .4; text-decoration: line-through; }
 
 .stats dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; }
 .stats dt { color: var(--text-secondary); }

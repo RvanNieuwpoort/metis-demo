@@ -65,6 +65,9 @@ The ramp is mirrored in `viewer/cv_viewer.py::blue_lut` so both viewers look the
 - **Hover**: crosshair on all panels plus a tooltip with frequency, time, level (dB, decoded
   from the uint8), model verdict and ground truth.
 - **Click** (when `source_state.tunable`): `POST /api/tune` at the clicked frequency.
+- **Hide/Show RFI flags** (button or F, overlay view only): `S.showFlags` decides whether
+  `render()` draws the `mask` layer over `pow`. Rendering works from the kept layers, so it
+  also works while paused.
 - **Pause** (button or Space): `ws.onmessage` drops batches while `S.paused`, so the history,
   stats and tooltip stay consistent with the frozen picture. Nothing is sent to the server. Mouse
   clicks blur buttons, so Space pauses instead of pressing the last clicked button again.

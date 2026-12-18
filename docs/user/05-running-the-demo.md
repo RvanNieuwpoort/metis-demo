@@ -52,6 +52,7 @@ amateur, DAB, and the LOFAR LBA and HBA ranges.
 | Sweep / Zoom, Centre + Tune | switch mode; tune the zoom window |
 | Overlay opacity | display only |
 | Pause / Resume (Space) | freeze the picture in this browser; display only |
+| Hide / Show RFI flags (F) | overlay view: switch the flags off and on, to compare the spectrogram with and without them. Also works while paused. Display only. |
 | Flagging threshold | probability above which a pixel counts as RFI (default 0.5). Lower values flag more. |
 | Tuner gain | RTL-SDR gain. Too high overloads the receiver, which makes the whole band look like RFI. |
 | Auto-level | shifts the levels so the noise floor sits at 61 dB, where it is in the LOFAR training data (on by default). Turn it off only to experiment. |

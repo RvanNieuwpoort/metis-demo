@@ -47,6 +47,7 @@ const S = {
   view: "overlay", alpha: 0.6, hover: null, dirty: true,
   flagHist: [], lastStats: {}, serverState: null, lastUserInput: 0,
   score: null,   // CNN vs ground truth over the visible history: {tp, fp, fn, f1}
+  showFlags: true,   // overlay view: draw the RFI mask on the spectrogram
   paused: false, connected: false,   // paused: incoming batches are dropped, the picture stays
 };
 const layers = {};
@@ -225,7 +226,9 @@ function render() {
     const hd = displayRows();
     if (p.kind === "overlay") {
       c.drawImage(layers.pow, 0, 0, S.W, hd, p.x, p.y, p.w, p.h);
-      c.globalAlpha = S.alpha; c.drawImage(layers.mask, 0, 0, S.W, hd, p.x, p.y, p.w, p.h); c.globalAlpha = 1;
+      if (S.showFlags) {
+        c.globalAlpha = S.alpha; c.drawImage(layers.mask, 0, 0, S.W, hd, p.x, p.y, p.w, p.h); c.globalAlpha = 1;
+      }
     } else {
       c.drawImage(layers[p.kind], 0, 0, S.W, hd, p.x, p.y, p.w, p.h);
     }
@@ -446,7 +449,7 @@ $("btn-tune").addEventListener("click", () => {
 $("center").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-tune").click(); });
 for (const b of document.querySelectorAll("[data-view]")) {
   b.addEventListener("click", () => {
-    S.view = b.dataset.view; S.dirty = true; updateLegend();
+    S.view = b.dataset.view; S.dirty = true; updateLegend(); updateFlagsButton();
     for (const o of document.querySelectorAll("[data-view]")) o.classList.toggle("on", o === b);
   });
 }
@@ -470,8 +473,24 @@ $("btn-pause").addEventListener("click", () => setPaused(!S.paused));
 // A mouse click leaves the button focused, and Space would then press that button again
 // instead of pausing. Keyboard activation (detail 0) keeps the focus for keyboard users.
 document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && e.detail > 0) b.blur(); });
+// Overlay view: show or hide the flags. Display only, so it also works while paused (the
+// picture is redrawn from the kept layers).
+function setShowFlags(on) {
+  S.showFlags = on; S.dirty = true;
+  updateFlagsButton();
+}
+function updateFlagsButton() {
+  const b = $("btn-flags"), overlay = S.view === "overlay";
+  b.textContent = S.showFlags ? "Hide RFI flags" : "Show RFI flags";
+  b.setAttribute("aria-pressed", String(S.showFlags));
+  b.disabled = !overlay;   // side by side always shows the mask in its own panel
+  $("legend-rfi").parentElement.classList.toggle("off", overlay && !S.showFlags);
+}
+$("btn-flags").addEventListener("click", () => setShowFlags(!S.showFlags));
 document.addEventListener("keydown", (e) => {
-  if (e.code !== "Space" || e.repeat || e.target.closest("input, select, textarea, button")) return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select, textarea")) return;
+  if (e.code === "KeyF" && S.view === "overlay") { e.preventDefault(); setShowFlags(!S.showFlags); return; }
+  if (e.code !== "Space" || e.target.closest("button")) return;
   e.preventDefault(); setPaused(!S.paused);
 });
 $("alpha").addEventListener("input", (e) => {
