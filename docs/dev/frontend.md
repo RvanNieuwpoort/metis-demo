@@ -23,7 +23,7 @@ Offscreen layers, each 512×512, one pixel per channel/row:
 | `pow` | power through the colour LUT (opaque) |
 | `mask` | RFI pixels orange, others transparent |
 | `gt` | ground-truth pixels pink, others transparent |
-| `diff` | errors against the ground truth: false positive blue, false negative red; agreement (true positive and negative) transparent |
+| `diff` | errors against the ground truth: false positive yellow, false negative red; agreement (true positive and negative) transparent |
 
 The *overlay* view draws `pow`, then `mask` with `globalAlpha = opacity`. *Side by side* draws
 `pow | mask` as separate panels, or `pow | gt | mask | diff` when the batches carry ground truth. The `diff`
@@ -67,9 +67,15 @@ The ramp is mirrored in `viewer/cv_viewer.py::blue_lut` so both viewers look the
 - **Hover**: crosshair on all panels plus a tooltip with frequency, time, level (dB, decoded
   from the uint8), model verdict and ground truth.
 - **Click** (when `source_state.tunable`): `POST /api/tune` at the clicked frequency.
-- **On the spectrogram: Off / Truth / Model** (buttons or F, overlay view only): `S.flags`
-  (`"off"`, `"gt"`, `"mask"`) decides which layer `render()` draws over `pow`. *Truth* is
-  disabled without ground truth. Rendering works from the kept layers, so it also works while
+- **On the spectrogram: Off / Truth / Model / Errors** (buttons or F, overlay view only):
+  `S.flags` (`"off"`, `"gt"`, `"mask"`, `"diff"`) decides which layer `render()` draws over
+  `pow`. *Truth* and *Errors* are disabled without ground truth. *Errors* first draws the `tp`
+  layer (always opaque): true positives painted with their row's background level, the mean of
+  the pixels that neither mask nor ground truth flags (per row, because replayed spectrograms
+  differ in level). Bright RFI the model found then looks removed instead of resembling the
+  yellow false positives. The side-by-side errors panel doesn't need it (dark background). The errors themselves are
+  also drawn opaque, ignoring the opacity slider: blended at 60% the red turned purple on the
+  blue ramp and was hard to see. Rendering works from the kept layers, so it also works while
   paused. The legend shows only the colours on screen.
 - **Pause** (button or Space): `ws.onmessage` drops batches while `S.paused`, so the history,
   stats and tooltip stay consistent with the frozen picture. Nothing is sent to the server. Mouse

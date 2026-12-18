@@ -18,7 +18,7 @@ const COLORS = {
   gt: [0xd9, 0x5b, 0xbf],   // pink: stands out on the blue spectrogram in the overlay
   // Errors of the CNN against the ground truth (true positives are not drawn: they would hide
   // the errors). Checked with the dataviz palette validator on the dark surface.
-  fp: [0x4a, 0x7f, 0xf0],   // blue: flagged by the CNN only
+  fp: [0xd9, 0xc8, 0x43],   // yellow: flagged by the CNN only (blue vanished on the spectrogram)
   fn: [0xc8, 0x38, 0x2c],   // red: missed by the CNN
 };
 
@@ -47,11 +47,13 @@ const S = {
   view: "overlay", alpha: 0.6, hover: null, dirty: true,
   flagHist: [], lastStats: {}, serverState: null, lastUserInput: 0,
   score: null,   // CNN vs ground truth over the visible history: {tp, fp, fn, f1}
-  flags: "mask",   // overlay view draws: "mask" (model), "gt" (ground truth) or "off"
+  cleanFill: 0,   // background level (0..255) of the last row, for the Errors overlay
+  flags: "mask",   // overlay view draws: "mask" (model), "gt" (ground truth), "diff" (errors) or "off"
   paused: false, connected: false,   // paused: incoming batches are dropped, the picture stays
 };
 const layers = {};
-for (const k of ["pow", "mask", "gt", "diff"]) {
+// tp: true positives, only used by the overlay's Errors option (see render)
+for (const k of ["pow", "mask", "gt", "diff", "tp"]) {
   const c = document.createElement("canvas");
   c.width = S.W; c.height = H;
   layers[k] = c;
@@ -138,6 +140,12 @@ function onBatch(buf) {
   for (let y = 0; y < n; y++) {
     const src = (nIn - 1 - y) * W;          // newest input row -> y = 0
     S.rowTime[y] = h.ts - y / rate;
+    if (gt) {   // background level of this row: mean of the pixels neither mask nor truth flags
+      let sum = 0, cnt = 0;
+      for (let x = 0; x < W; x++) if (!mask[src + x] && !gt[src + x]) { sum += power[src + x]; cnt++; }
+      if (cnt) S.cleanFill = Math.round(sum / cnt);   // else: keep the neighbouring row's value
+    }
+    const fill = S.cleanFill * 3;
     for (let x = 0; x < W; x++) {
       const v = power[src + x], m = mask[src + x], g = gt ? gt[src + x] : 0, d = y * W + x, p = d * 4;
       S.pow[d] = v; S.mask[d] = m; S.gt[d] = g;
@@ -149,6 +157,9 @@ function onBatch(buf) {
       if (m !== g) {                          // errors only: agreement stays transparent
         const col = m ? COLORS.fp : COLORS.fn, D = imgs.diff.data;
         D[p] = col[0]; D[p + 1] = col[1]; D[p + 2] = col[2]; D[p + 3] = 255;
+      } else if (m) {
+        // true positive: painted with the row's background level, as if the RFI were removed
+        const T = imgs.tp.data; T[p] = LUT[fill]; T[p + 1] = LUT[fill + 1]; T[p + 2] = LUT[fill + 2]; T[p + 3] = 255;
       }
     }
   }
@@ -226,8 +237,13 @@ function render() {
     const hd = displayRows();
     if (p.kind === "overlay") {
       c.drawImage(layers.pow, 0, 0, S.W, hd, p.x, p.y, p.w, p.h);
+      // Errors: correctly flagged pixels are painted with their row's background level (always
+      // opaque), so bright RFI the model found is not mistaken for the yellow false positives
+      if (S.flags === "diff") c.drawImage(layers.tp, 0, 0, S.W, hd, p.x, p.y, p.w, p.h);
+      // errors are thin and few: drawn fully opaque, else red mixes with the blue into purple
       if (S.flags !== "off") {
-        c.globalAlpha = S.alpha; c.drawImage(layers[S.flags], 0, 0, S.W, hd, p.x, p.y, p.w, p.h); c.globalAlpha = 1;
+        c.globalAlpha = S.flags === "diff" ? 1 : S.alpha;
+        c.drawImage(layers[S.flags], 0, 0, S.W, hd, p.x, p.y, p.w, p.h); c.globalAlpha = 1;
       }
     } else {
       c.drawImage(layers[p.kind], 0, 0, S.W, hd, p.x, p.y, p.w, p.h);
@@ -375,8 +391,10 @@ function outcome(m, g) {
 }
 function updateLegend() {   // only the colours that are on screen
   const split = S.view === "split", gt = S.hasGt && split;
-  for (const id of ["legend-fp", "legend-fn"]) $(id).hidden = !gt;
   $("legend-gt").hidden = !(gt || (!split && S.flags === "gt"));
+  const errs = !split && S.hasGt && S.flags === "diff";
+  for (const id of ["legend-fp", "legend-fn"]) $(id).hidden = !(gt || errs);
+  $("legend-tp").hidden = !errs;
   $("legend-rfi").parentElement.hidden = !split && S.flags !== "mask";
 }
 function backendLabel() {
@@ -475,26 +493,27 @@ $("btn-pause").addEventListener("click", () => setPaused(!S.paused));
 // A mouse click leaves the button focused, and Space would then press that button again
 // instead of pausing. Keyboard activation (detail 0) keeps the focus for keyboard users.
 document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && e.detail > 0) b.blur(); });
-// Overlay view: draw the model's flags, the ground truth, or nothing on the spectrogram.
+// Overlay view: draw the model's flags, the ground truth, the model's errors (the `diff` layer of
+// the side-by-side view) or nothing on the spectrogram.
 // Display only, so it also works while paused (the picture is redrawn from the kept layers).
 function setFlags(f) {
   S.flags = f; S.dirty = true;
   updateFlags();
 }
-function flagChoices() { return S.hasGt ? ["off", "gt", "mask"] : ["off", "mask"]; }
+function flagChoices() { return S.hasGt ? ["off", "gt", "mask", "diff"] : ["off", "mask"]; }
 function updateFlags() {
   if (!flagChoices().includes(S.flags)) S.flags = "mask";   // ground truth went away
   for (const b of document.querySelectorAll("[data-flags]")) {
     b.classList.toggle("on", b.dataset.flags === S.flags);
     // side by side has its own panels; ground truth only exists for replay/synthetic data
-    b.disabled = S.view !== "overlay" || (b.dataset.flags === "gt" && !S.hasGt);
+    b.disabled = S.view !== "overlay" || !flagChoices().includes(b.dataset.flags);
   }
   updateLegend();
 }
 for (const b of document.querySelectorAll("[data-flags]")) b.addEventListener("click", () => setFlags(b.dataset.flags));
 document.addEventListener("keydown", (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select, textarea")) return;
-  if (e.code === "KeyF" && S.view === "overlay") {   // cycle off -> ground truth -> model
+  if (e.code === "KeyF" && S.view === "overlay") {   // cycle off -> truth -> model -> errors
     const c = flagChoices();
     e.preventDefault(); setFlags(c[(c.indexOf(S.flags) + 1) % c.length]); return;
   }

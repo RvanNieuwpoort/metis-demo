@@ -33,6 +33,7 @@
         <span class="legend-item"><span class="swatch swatch-rfi"></span><span id="legend-rfi">RFI flagged</span></span>
         <span id="legend-fp" class="legend-item" hidden title="Flagged by the CNN, not RFI in the ground truth"><span class="swatch swatch-fp"></span>False positive</span>
         <span id="legend-fn" class="legend-item" hidden title="RFI in the ground truth, missed by the CNN"><span class="swatch swatch-fn"></span>False negative</span>
+        <span id="legend-tp" class="legend-item" hidden title="RFI found by the CNN: in the Errors overlay painted with the background level of its row, as if removed"><span class="swatch swatch-tp"></span>True positive (removed)</span>
       </div>
     </div>
     <div id="plot-wrap" class="plot-wrap">
@@ -67,6 +68,7 @@
           <button data-flags="off">Off</button>
           <button data-flags="gt" title="Ground truth (replay and synthetic sources only)">Truth</button>
           <button data-flags="mask" class="on">Model</button>
+          <button data-flags="diff" title="Errors of the model against the ground truth: false positives yellow, false negatives red (replay and synthetic sources only)">Errors</button>
         </div>
       </div>
       <label class="row">Overlay opacity <output id="alpha-val">60%</output>

@@ -13,7 +13,7 @@
   --accent: #338ced;      /* blue, also the power ramp hue */
   --rfi: #e76624;         /* orange: CNN flags */
   --gt: #d95bbf;          /* pink: ground truth (violet was too close to the blue ramp) */
-  --fp: #4a7ff0;          /* blue: CNN only */
+  --fp: #d9c843;          /* yellow: CNN only; stands out on the blue spectrogram */
   --fn: #c8382c;          /* red: ground truth only (missed) */
   --good: #0aac23;
   --critical: #dc3c3d;
@@ -66,6 +66,7 @@ main { display: grid; grid-template-columns: 1fr 300px; gap: 16px; padding: 16px
 .swatch-gt { background: var(--gt); }
 .swatch-fp { background: var(--fp); }
 .swatch-fn { background: var(--fn); }
+.swatch-tp { background: #1b64be; box-shadow: 0 0 0 1px var(--axis); }   /* ramp at a typical noise level */
 .legend-label { font-variant-numeric: tabular-nums; }
 
 .plot-wrap { position: relative; flex: 1; min-height: 300px; }

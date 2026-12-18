@@ -33,7 +33,7 @@ newest data on top.
 | View | Shows |
 |---|---|
 | Overlay | spectrogram with the RFI mask drawn on top (adjustable opacity) |
-| Side by side | spectrogram · RFI mask. With the replay and synthetic sources: spectrogram · ground truth · RFI mask · the errors of the mask against the ground truth: **blue** = false positive (flagged, but not RFI), **red** = false negative (RFI that was missed). Correctly flagged pixels are left out so the errors stand out. Its title shows the F1 score over the rows on screen; hovering a pixel names its outcome. |
+| Side by side | spectrogram · RFI mask. With the replay and synthetic sources: spectrogram · ground truth · RFI mask · the errors of the mask against the ground truth: **yellow** = false positive (flagged, but not RFI), **red** = false negative (RFI that was missed). Correctly flagged pixels are left out so the errors stand out. Its title shows the F1 score over the rows on screen; hovering a pixel names its outcome. |
 
 **Modes**
 
@@ -52,7 +52,7 @@ amateur, DAB, and the LOFAR LBA and HBA ranges.
 | Sweep / Zoom, Centre + Tune | switch mode; tune the zoom window |
 | Overlay opacity | display only |
 | Pause / Resume (Space) | freeze the picture in this browser; display only |
-| On the spectrogram: Off / Truth / Model (F cycles) | overlay view: draw nothing, the ground truth (pink; replay and synthetic sources only), or the model's flags (orange) on the spectrogram. Pause and switch between them to compare the same picture. Display only. |
+| On the spectrogram: Off / Truth / Model / Errors (F cycles) | overlay view: draw nothing, the ground truth (pink), the model's flags (orange), or the model's errors as in the side-by-side errors panel (false positives yellow, false negatives red) on the spectrogram. In Errors, correctly flagged pixels are painted with the background level of their row, as if the RFI were removed, so bright RFI the model did find doesn't distract. Errors are always drawn fully opaque, so the opacity slider doesn't affect them. Truth and Errors need ground truth (replay and synthetic sources). Pause and switch between them to compare the same picture. Display only. |
 | Flagging threshold | probability above which a pixel counts as RFI (default 0.5). Lower values flag more. |
 | Tuner gain | RTL-SDR gain. Too high overloads the receiver, which makes the whole band look like RFI. |
 | Auto-level | shifts the levels so the noise floor sits at 61 dB, where it is in the LOFAR training data (on by default). Turn it off only to experiment. |
@@ -79,7 +79,7 @@ means something can't keep up).
 4. **Side by side.** Switch to *Side by side*. "Left the data, then what the network flags.
    Everything flagged is removed before calibration and imaging." With the replay or
    synthetic source, point at the errors panel on the right: red is interference the network
-   missed, blue is clean data it flagged by mistake. The F1 score above it summarises both.
+   missed, yellow is clean data it flagged by mistake. The F1 score above it summarises both.
 5. **The trade-off.** Drag the threshold. "Flag too little and interference leaks into the
    science data. Flag too much and you throw away good data."
 6. **Ground truth (optional).** Restart with `--source replay` (see
