@@ -16,9 +16,8 @@ const COLORS = {
   axis: CSS.getPropertyValue("--axis").trim() || "#474747",
   rfi: [0xe7, 0x66, 0x24],
   gt: [0x98, 0x87, 0xef],
-  // CNN vs ground truth. A bluish green and an orange-ish red stay apart for red-green
-  // colour-blind viewers; checked with the dataviz palette validator on the dark surface.
-  tp: [0x40, 0xb2, 0x76],   // green: RFI in both
+  // Errors of the CNN against the ground truth (true positives are not drawn: they would hide
+  // the errors). Checked with the dataviz palette validator on the dark surface.
   fp: [0x4a, 0x7f, 0xf0],   // blue: flagged by the CNN only
   fn: [0xc8, 0x38, 0x2c],   // red: missed by the CNN
 };
@@ -146,8 +145,8 @@ function onBatch(buf) {
       const M = imgs.mask.data;
       if (m) { M[p] = COLORS.rfi[0]; M[p + 1] = COLORS.rfi[1]; M[p + 2] = COLORS.rfi[2]; M[p + 3] = 255; }
       if (g) { const G = imgs.gt.data; G[p] = COLORS.gt[0]; G[p + 1] = COLORS.gt[1]; G[p + 2] = COLORS.gt[2]; G[p + 3] = 255; }
-      if (m || g) {                           // difference: true negatives stay transparent
-        const col = m && g ? COLORS.tp : m ? COLORS.fp : COLORS.fn, D = imgs.diff.data;
+      if (m !== g) {                          // errors only: agreement stays transparent
+        const col = m ? COLORS.fp : COLORS.fn, D = imgs.diff.data;
         D[p] = col[0]; D[p + 1] = col[1]; D[p + 2] = col[2]; D[p + 3] = 255;
       }
     }
@@ -200,7 +199,7 @@ function panels() {
 
 function diffTitle() {
   const sc = S.score;
-  return sc && !Number.isNaN(sc.f1) ? `Mask vs ground truth · F1 ${sc.f1.toFixed(2)}` : "Mask vs ground truth";
+  return sc && !Number.isNaN(sc.f1) ? `Errors vs ground truth · F1 ${sc.f1.toFixed(2)}` : "Errors vs ground truth";
 }
 
 function render() {
@@ -371,7 +370,7 @@ function outcome(m, g) {
 }
 function updateLegend() {   // ground truth and the comparison are only drawn in the side-by-side view
   const on = S.hasGt && S.view === "split";
-  for (const id of ["legend-gt", "legend-tp", "legend-fp", "legend-fn"]) $(id).hidden = !on;
+  for (const id of ["legend-gt", "legend-fp", "legend-fn"]) $(id).hidden = !on;
 }
 function backendLabel() {
   const b = S.serverState?.backend;
@@ -454,7 +453,8 @@ for (const b of document.querySelectorAll("[data-view]")) {
 function setPaused(p) {
   S.paused = p;
   const b = $("btn-pause");
-  b.textContent = p ? "▶ Resume" : "⏸ Pause";
+  // Not U+23F8 (pause): browsers draw it as a colour emoji even when asked for text style
+  b.innerHTML = p ? '<span class="ico">\u25B6\uFE0E</span> Resume' : '<span class="ico">\u275A\u275A</span> Pause';
   b.setAttribute("aria-pressed", String(p));
   updateConn();
 }

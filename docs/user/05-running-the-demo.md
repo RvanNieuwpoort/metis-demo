@@ -33,7 +33,7 @@ newest data on top.
 | View | Shows |
 |---|---|
 | Overlay | spectrogram with the RFI mask drawn on top (adjustable opacity) |
-| Side by side | spectrogram · RFI mask. With the replay and synthetic sources also the ground truth, and a comparison of mask and ground truth: **green** = true positive (RFI in both), **blue** = false positive (flagged, but not RFI), **red** = false negative (RFI that was missed). Its title shows the F1 score over the rows on screen; hovering a pixel names its outcome. |
+| Side by side | spectrogram · RFI mask. With the replay and synthetic sources also the ground truth, and the errors of the mask against the ground truth: **blue** = false positive (flagged, but not RFI), **red** = false negative (RFI that was missed). Correctly flagged pixels are left out so the errors stand out. Its title shows the F1 score over the rows on screen; hovering a pixel names its outcome. |
 
 **Modes**
 
@@ -77,8 +77,8 @@ means something can't keep up).
    inference time.
 4. **Side by side.** Switch to *Side by side*. "Left the data, then what the network flags.
    Everything flagged is removed before calibration and imaging." With the replay or
-   synthetic source, point at the comparison with the ground truth: green is found, red is
-   missed, blue is flagged by mistake.
+   synthetic source, point at the errors panel on the right: red is interference the network
+   missed, blue is clean data it flagged by mistake. The F1 score above it summarises both.
 5. **The trade-off.** Drag the threshold. "Flag too little and interference leaks into the
    science data. Flag too much and you throw away good data."
 6. **Ground truth (optional).** Restart with `--source replay` (see

@@ -23,13 +23,13 @@ Offscreen layers, each 512×512, one pixel per channel/row:
 | `pow` | power through the colour LUT (opaque) |
 | `mask` | RFI pixels orange, others transparent |
 | `gt` | ground-truth pixels violet, others transparent |
-| `diff` | mask vs ground truth: true positive green, false positive blue, false negative red, true negative transparent |
+| `diff` | errors against the ground truth: false positive blue, false negative red; agreement (true positive and negative) transparent |
 
 The *overlay* view draws `pow`, then `mask` with `globalAlpha = opacity`. *Side by side* draws
 `pow | mask` as separate panels, plus `gt | diff` when the batches carry ground truth. The `diff`
-panel title shows the F1 over the visible rows (`scoreVisible()`, recomputed per batch). The
-three comparison colours are a bluish green, blue and an orange-red, so that red and green also
-stay apart for red-green colour-blind viewers; the hover tooltip names the outcome as well.
+panel title shows the F1 over the visible rows (`scoreVisible()`, recomputed per batch). True positives
+are not drawn, because in RFI-dense scenes they hide the errors; the hover tooltip still names
+every pixel's outcome.
 
 Gotcha: scrolling a canvas by drawing it onto itself must use the `"copy"` composite
 operation. With the default `source-over`, transparent pixels of the shifted image leave the
