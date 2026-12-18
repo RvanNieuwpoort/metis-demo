@@ -1,0 +1,62 @@
+# Troubleshooting
+
+First steps for anything on the board:
+
+```bash
+sudo systemctl status rfi-pipeline rfi-web
+journalctl -u rfi-pipeline -n 100 --no-pager
+```
+
+The web UI shows pipeline errors in a red banner under the header.
+
+## SDR
+
+| Symptom | Cause / fix |
+|---|---|
+| `usb_claim_interface error -6` / `cannot open source 'rtl'` | The DVB-T kernel driver has the dongle. Run `sudo modprobe -r dvb_usb_rtl28xxu` and check that `/etc/modprobe.d/blacklist-rtlsdr.conf` exists ([install_rtlsdr.sh](../../deploy/install_rtlsdr.sh)). Another process may also hold the dongle, for example a running `rfi-pipeline` while you test by hand: `sudo systemctl stop rfi-pipeline`. |
+| `No supported devices found` | Re-plug the dongle and check `lsusb` (`0bda:2838`). Check the USB power: try a powered hub. |
+| `rtl_test` says *R820T* instead of *R828D / Blog V4*, or frequencies are wrong | Stock librtlsdr is installed. Re-run `deploy/install_rtlsdr.sh`, which builds the rtl-sdr-blog fork and removes the distro package. Check `ldconfig -p \| grep rtlsdr`: only `/usr/local/lib` should be listed. |
+| `ImportError: ... librtlsdr` in Python | `sudo ldconfig`, and make sure pyrtlsdr is installed in the Voyager venv. |
+| Permission denied | Log out and in after `install_rtlsdr.sh` (plugdev group). The udev rules come with the driver install. Under WSL, see [using a real SDR on a PC](06-dev-mode.md#using-a-real-sdr-on-a-pc). |
+| Rows/s much lower than ~100 in zoom | CPU overloaded. Raise the averaging (`--zoom-avg 64`) or `--infer-stride`. Check `top`. |
+| Sweep takes much longer than ~5 s | Normal values depend on USB latency. Fewer hops: narrow the range (`--sweep-start/--sweep-stop`). |
+
+## Levels / model output
+
+| Symptom | Cause / fix |
+|---|---|
+| **Everything flagged** | Levels too high for the model, or the receiver is overloaded. Lower the *level offset* (try steps of 5 dB) or enable *Auto-level*. Lower the tuner gain, especially near strong FM transmitters. |
+| **Nothing flagged**, waterfall almost black | Levels too low: raise the offset or the gain. The waterfall colour is exactly the model input; noise should be visible as dark blue, not black. |
+| Whole rows flagged when retuning | The first rows after a retune contain settling transients. They scroll away. |
+| Model flags the centre of the zoom window | DC spike of the tuner. `dc_fix` is on by default, see [signal-processing](../dev/signal-processing.md#dc-spike). |
+| Flags look shifted or garbage on Metis but fine with `--device cpu` | Wrong quantisation or padding parameters. Check the `Metis model ...` start-up log line against `axmodeltool`, and see [metis-integration](../dev/metis-integration.md). |
+
+## Metis
+
+| Symptom | Cause / fix |
+|---|---|
+| `--device metis: Axelera runtime not available` | The service is not using the Voyager venv: set `VOYAGER_VENV` when running `deploy.sh`. On a PC there is no Metis: use `--device cpu`. |
+| `device not found` / `axdevice` shows nothing | Driver/firmware issue: reboot, see Axelera's documentation. |
+| Error loading `model.json` (version) | Compiled with a different Voyager SDK version than the board's runtime. Recompile with the matching version ([step 3](03-compiling.md)). |
+| `models/rfi_unet/model.json` missing | Compile first, then re-run `deploy.sh`. Meanwhile run the CNN on the board's CPU (`--device cpu`), or use `--backend baseline` without any model. |
+
+## Web UI
+
+| Symptom | Cause / fix |
+|---|---|
+| Page does not load | `rfi-web` not running, or a firewall blocks port 8000. |
+| `pipeline not responding` (503) | `rfi-pipeline` not running or still starting. Check its log. |
+| Pill says `disconnected` | Websocket lost. The page reconnects by itself every 1.5 s. |
+| `ONNX model ... not found` | `--device cpu` (or `auto` without a Metis) needs `models/mobilenet_final.onnx` from [training](02-training.md). Without it, use `--backend baseline`. |
+| Masks arrive in big chunks / `Inference` shows seconds | The CNN is running on a slow CPU (e.g. the board's A53 with `--device cpu`). This is expected. Use `--device metis` on the board. |
+| UI lags with several viewers | Each browser gets every row. Use fewer clients, or raise `--zoom-avg` to reduce rows/s. |
+
+## Training
+
+| Symptom | Cause / fix |
+|---|---|
+| `not enough free RAM` | Use a machine with ≥ 32 GB of RAM. `--skip-ram-check` lets you try anyway. |
+| CUDA out of memory | Lower the batch size: `BATCH=16 training/run_all.sh`. |
+| `torch.compile` errors | `EXTRA="--no-compile" training/run_all.sh`. |
+| Download interrupted | Run `training/download_dataset.sh` again: it resumes. |
+| `CUDA available: False` after setup | The PyTorch CUDA wheel does not match the driver: `CUDA=cu121 training/setup_env.sh` (check with `nvidia-smi`). |

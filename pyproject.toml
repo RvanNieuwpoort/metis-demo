@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rfi-metis-demo"
+version = "0.1.0"
+description = "Real-time RFI flagging demo for LOFAR: RTL-SDR waterfall segmented by a U-Net on an Axelera Metis AIPU"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+# Core: everything the board needs except the SDR driver and the Axelera runtime
+# (the latter comes with the Voyager SDK and is not on PyPI).
+dependencies = [
+    "numpy>=1.24",
+    "pyzmq>=25",
+]
+
+[project.optional-dependencies]
+# On the Metis board (inside the Voyager SDK venv)
+board = [
+    "pyrtlsdr>=0.3.0",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+]
+# Run the whole demo on a normal PC: web server, CNN on the CPU (onnxruntime), RTL-SDR
+# (pyrtlsdr also needs the native librtlsdr: deploy/install_rtlsdr.sh)
+pc = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "onnxruntime>=1.17",
+    "pyrtlsdr>=0.3.0",
+]
+# pc + tests + OpenCV viewer
+dev = [
+    "rfi-metis-demo[pc]",
+    "opencv-python>=4.8",
+    "onnx>=1.15",
+    "pytest>=8",
+    "httpx>=0.27",
+]
+# OpenCV viewer on a laptop
+viewer = [
+    "opencv-python>=4.8",
+]
+# Training on an NVIDIA GPU machine (install the CUDA torch wheel first, see training/setup_env.sh)
+train = [
+    "torch>=2.3",
+    "segmentation-models-pytorch>=0.3.3",
+    "torchmetrics>=1.3",
+    "scikit-learn>=1.3",
+    "tqdm>=4.66",
+    "onnx>=1.15",
+    "onnxruntime>=1.17",
+    "matplotlib>=3.8",
+]
+
+[project.scripts]
+rfi-pipeline = "rfi.pipeline:main"
+rfi-server = "rfi.server:main"
+rfi-demo = "rfi.demo:main"
+
+[tool.setuptools]
+packages = ["rfi", "rfi.static"]
+
+[tool.setuptools.package-data]
+"rfi.static" = ["*.html", "*.js", "*.css"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Train the U-Net/MobileNetV2 RFI segmentation model on the LOFAR dataset.
+
+From ``mobilenet_v2_trainer.py`` in the thesis code; same recipe:
+
+- U-Net, MobileNetV2 encoder (ImageNet weights), 1 channel in, 1 logit out
+- loss 0.6 * BCE(pos_weight=9) + 0.4 * Dice
+- AdamW lr 1e-3, weight decay 0.04; 10 epochs linear warm-up, then cosine to 1e-6 over 100
+- fp16 autocast, input fake-quantised to int8 (quantisation-aware)
+- validation on half of the hand-labelled test set; model selection on
+  0.2*AUROC + 0.4*AUPRC + 0.4*F1; early stop after 5 epochs without improvement
+
+Writes ``<out>/epoch_XXX.pth`` for every improvement, ``<out>/best.pth`` and
+``<out>/train_log.csv``.
+
+Example (see training/README.md)::
+
+    python training/train.py --data data/dataset.pkl --out checkpoints
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import shutil
+import time
+from pathlib import Path
+
+import torch
+from torch.utils.data import DataLoader
+from torchmetrics.classification import BinaryAUROC, BinaryAveragePrecision, BinaryF1Score
+from tqdm import tqdm
+
+from dataset import DEFAULT_DATASET, RFIDataset, load_pickle, split_test
+from model import ComboLoss, build_model
+
+
+def parse_args() -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data", type=Path, default=DEFAULT_DATASET, help="dataset pickle")
+    ap.add_argument("--out", type=Path, default=Path("checkpoints"), help="output directory")
+    ap.add_argument("--epochs", type=int, default=100, help="cosine epochs (after warm-up)")
+    ap.add_argument("--warmup-epochs", type=int, default=10)
+    ap.add_argument("--patience", type=int, default=5, help="early-stopping patience (epochs)")
+    ap.add_argument("--batch-size", type=int, default=96,
+                    help="thesis: 96 (needs a large GPU); use 16-32 on 8-12 GB cards")
+    ap.add_argument("--val-batch-size", type=int, default=12)
+    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--weight-decay", type=float, default=0.04)
+    ap.add_argument("--workers", type=int, default=2, help="DataLoader worker processes")
+    ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--no-amp", action="store_true", help="disable fp16 autocast")
+    ap.add_argument("--no-compile", action="store_true", help="disable torch.compile")
+    ap.add_argument("--no-fake-quant", action="store_true", help="train without int8 fake quant")
+    ap.add_argument("--no-pretrained", action="store_true", help="no ImageNet encoder weights")
+    ap.add_argument("--resume", type=Path, help="checkpoint to continue from")
+    ap.add_argument("--limit", type=int, help="use only N training samples (smoke test)")
+    return ap.parse_args()
+
+
+def evaluate(model, loader, device, metrics) -> tuple[float, float, float]:
+    model.eval()
+    for m in metrics:
+        m.reset()
+    with torch.no_grad():
+        for x, y in loader:
+            x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+            probs = torch.sigmoid(model(x).float())[:, 0]
+            for m in metrics:
+                m.update(probs.flatten(), y.flatten())
+    return tuple(float(m.compute()) for m in metrics)
+
+
+def main() -> None:
+    a = parse_args()
+    dev = torch.device(a.device)
+    use_amp = dev.type == "cuda" and not a.no_amp
+    a.out.mkdir(parents=True, exist_ok=True)
+
+    x_train, y_train, x_test, y_test = load_pickle(a.data)
+    if a.limit:
+        x_train, y_train = x_train[: a.limit], y_train[: a.limit]
+    (x_val, y_val), _ = split_test(x_test, y_test)
+    print(f"train {len(x_train)}  val {len(x_val)}  device {dev}  amp {use_amp}", flush=True)
+
+    fq = not a.no_fake_quant
+    loader_kw = dict(num_workers=a.workers, pin_memory=dev.type == "cuda",
+                     persistent_workers=a.workers > 0)
+    train_loader = DataLoader(RFIDataset(x_train, y_train, fake_quant=fq), batch_size=a.batch_size,
+                              shuffle=True, drop_last=False, **loader_kw)
+    val_loader = DataLoader(RFIDataset(x_val, y_val, fake_quant=fq), batch_size=a.val_batch_size,
+                            shuffle=False, **loader_kw)
+
+    model = build_model(pretrained=not a.no_pretrained).to(dev)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=a.weight_decay)
+    warmup = torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=1e-3, end_factor=1.0,
+                                               total_iters=a.warmup_epochs)
+    cosine = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=a.epochs, eta_min=1e-6)
+    scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer, [warmup, cosine],
+                                                      milestones=[a.warmup_epochs])
+    start_epoch, best = 0, 0.0
+    if a.resume:
+        ck = torch.load(a.resume, map_location=dev, weights_only=False)
+        from model import clean_state_dict
+        model.load_state_dict(clean_state_dict(ck["model_state_dict"]))
+        optimizer.load_state_dict(ck["optimizer_state_dict"])
+        start_epoch, best = ck["epoch"], ck.get("composite", 0.0)
+        for _ in range(start_epoch):
+            scheduler.step()
+        print(f"resumed from {a.resume} at epoch {start_epoch}")
+
+    if dev.type == "cuda":
+        torch.set_float32_matmul_precision("high")
+    run_model = model if a.no_compile else torch.compile(model)
+    criterion = ComboLoss().to(dev)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+    metrics = [BinaryAUROC().to(dev), BinaryAveragePrecision().to(dev), BinaryF1Score().to(dev)]
+
+    log_path = a.out / "train_log.csv"
+    new_log = not log_path.exists()
+    log = open(log_path, "a", newline="")
+    w = csv.writer(log)
+    if new_log:
+        w.writerow(["epoch", "lr", "train_loss", "val_auroc", "val_auprc", "val_f1", "composite",
+                    "seconds"])
+
+    total = a.warmup_epochs + a.epochs
+    bad = 0
+    for epoch in range(start_epoch, total):
+        t0 = time.time()
+        model.train()
+        lr = scheduler.get_last_lr()[0]
+        running = 0.0
+        pbar = tqdm(train_loader, desc=f"epoch {epoch + 1}/{total} lr {lr:.2e}")
+        for x, y in pbar:
+            x = x.to(dev, non_blocking=True)
+            y = y.to(dev, non_blocking=True).unsqueeze(1)
+            optimizer.zero_grad(set_to_none=True)
+            with torch.autocast(dev.type, dtype=torch.float16, enabled=use_amp):
+                loss = criterion(run_model(x), y)
+            scaler.scale(loss).backward()
+            scaler.step(optimizer)
+            scaler.update()
+            running += loss.item()
+            pbar.set_postfix(loss=f"{loss.item():.4f}")
+        scheduler.step()
+        train_loss = running / len(train_loader)
+
+        auroc, auprc, f1 = evaluate(run_model, val_loader, dev, metrics)
+        comp = 0.2 * auroc + 0.4 * auprc + 0.4 * f1
+        dt = time.time() - t0
+        w.writerow([epoch + 1, f"{lr:.3e}", f"{train_loss:.5f}", f"{auroc:.4f}", f"{auprc:.4f}",
+                    f"{f1:.4f}", f"{comp:.4f}", f"{dt:.0f}"])
+        log.flush()
+        print(f"epoch {epoch + 1}: loss {train_loss:.4f}  val AUROC {auroc:.4f} AUPRC {auprc:.4f} "
+              f"F1 {f1:.4f}  composite {comp:.4f}  ({dt:.0f} s)", flush=True)
+
+        if comp > best:
+            best, bad = comp, 0
+            path = a.out / f"epoch_{epoch + 1:03d}.pth"
+            torch.save({"epoch": epoch + 1, "model_state_dict": model.state_dict(),
+                        "optimizer_state_dict": optimizer.state_dict(), "loss": train_loss,
+                        "composite": comp, "val": {"auroc": auroc, "auprc": auprc, "f1": f1}},
+                       path)
+            shutil.copyfile(path, a.out / "best.pth")
+            print(f"  new best -> {path}", flush=True)
+        else:
+            bad += 1
+            if bad >= a.patience:
+                print(f"no improvement for {a.patience} epochs: stopping", flush=True)
+                break
+    log.close()
+    print(f"best composite {best:.4f}; best model: {a.out / 'best.pth'}")
+
+
+if __name__ == "__main__":
+    main()

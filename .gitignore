@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# large / generated artifacts
+data/
+models/*
+!models/README.md
+artifacts/
+checkpoints/
+*.pkl
+*.pth
+*.onnx
+*.npz
+recordings/

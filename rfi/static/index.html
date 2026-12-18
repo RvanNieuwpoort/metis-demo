@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LOFAR RFI flagging demo · Axelera Metis</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>Real-time RFI flagging</h1>
+    <span class="subtitle">RTL-SDR → U-Net (MobileNetV2) on Axelera Metis · a LOFAR RFI-mitigation demonstrator</span>
+  </div>
+  <div class="badges">
+    <span id="conn" class="pill pill-bad" title="Websocket connection to the board">disconnected</span>
+    <span id="badge-source" class="pill" title="Data source">source –</span>
+    <span id="badge-backend" class="pill" title="Inference back-end">backend –</span>
+  </div>
+</header>
+
+<div id="error" class="banner" hidden></div>
+
+<main>
+  <section class="viz">
+    <div class="viz-head">
+      <div id="view-title" class="view-title">–</div>
+      <div class="legend">
+        <span class="ramp-wrap" title="Power in the model's dB window (43–90 dB). Colour is exactly what the model gets as input.">
+          <span class="legend-label">43 dB</span><canvas id="ramp" width="128" height="10"></canvas><span class="legend-label">90 dB</span>
+        </span>
+        <span class="legend-item"><span class="swatch swatch-rfi"></span><span id="legend-rfi">RFI flagged</span></span>
+        <span id="legend-gt" class="legend-item" hidden><span class="swatch swatch-gt"></span>Ground truth</span>
+      </div>
+    </div>
+    <div id="plot-wrap" class="plot-wrap">
+      <canvas id="plot"></canvas>
+      <div id="tooltip" class="tooltip" hidden></div>
+    </div>
+    <div class="hint" id="hint">Click the waterfall to zoom in on that frequency.</div>
+  </section>
+
+  <aside>
+    <div class="group">
+      <h2>Mode</h2>
+      <div class="seg" role="group" aria-label="Mode">
+        <button id="btn-sweep" data-mode="sweep" title="Overview of 24–240 MHz, ~1 row per few seconds">Sweep</button>
+        <button id="btn-zoom" data-mode="zoom" title="One 2.4 MHz window, real time">Zoom</button>
+      </div>
+      <label class="row">Centre
+        <span class="inline"><input id="center" type="number" step="0.1" min="24" max="1766" value="100.0"> MHz
+        <button id="btn-tune">Tune</button></span>
+      </label>
+    </div>
+
+    <div class="group">
+      <h2>View</h2>
+      <div class="seg" role="group" aria-label="View">
+        <button id="btn-overlay" data-view="overlay" class="on">Overlay</button>
+        <button id="btn-split" data-view="split">Side by side</button>
+      </div>
+      <label class="row">Overlay opacity <output id="alpha-val">60%</output>
+        <input id="alpha" type="range" min="0" max="100" value="60"></label>
+    </div>
+
+    <div class="group">
+      <h2>Model</h2>
+      <label class="row">Flagging threshold <output id="thr-val">0.50</output>
+        <input id="thr" type="range" min="5" max="95" value="50"></label>
+    </div>
+
+    <div class="group">
+      <h2>Receiver levels</h2>
+      <label class="row">Tuner gain
+        <select id="gain">
+          <option value="n/a" hidden>n/a</option>
+          <option value="auto">auto</option>
+          <option>0</option><option>4.4</option><option>10</option><option>15.7</option>
+          <option>20.7</option><option>29.7</option><option>37.2</option><option>44.5</option><option>49.6</option>
+        </select></label>
+      <label class="row check"><input id="auto" type="checkbox"> Auto-level (keep noise floor at target)</label>
+      <label class="row">Level offset <output id="off-val">–</output> dB
+        <input id="off" type="range" min="-20" max="160" step="0.5" value="112"></label>
+      <p class="note">The model was trained on LOFAR data (43–90 dB). The offset maps the receiver's levels into that window.</p>
+    </div>
+
+    <div class="group stats">
+      <h2>Live</h2>
+      <dl>
+        <dt>Rows / s</dt><dd id="s-rows">–</dd>
+        <dt>Inference</dt><dd id="s-infer">–</dd>
+        <dt>Inferences / s</dt><dd id="s-ips">–</dd>
+        <dt>Flagged now</dt><dd id="s-flag">–</dd>
+        <dt>Dropped rows</dt><dd id="s-drop">–</dd>
+      </dl>
+      <div class="spark-head">Flagged % over time</div>
+      <canvas id="spark" width="260" height="48" aria-label="Percentage of flagged pixels over time"></canvas>
+    </div>
+  </aside>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+# Web front-end
+
+`rfi/static/index.html`, `style.css`, `app.js`: plain HTML/CSS/JS, no framework and no build
+step. The server serves them from `/` and `/static/`.
+
+## Rendering pipeline
+
+```
+websocket batch ─► onBatch()
+                    ├─ unpack power / mask / gt (packbits → bytes)
+                    ├─ shift history arrays (S.pow, S.mask, S.gt, S.rowTime) down by n
+                    └─ for each offscreen layer canvas (512 × 512):
+                         scroll down by n  (drawImage onto itself, globalCompositeOperation = "copy")
+                         putImageData(new rows) at the top
+render() [requestAnimationFrame, only when dirty]
+                    └─ draw layers scaled into panels (imageSmoothing off), axes, bands, crosshair
+```
+
+Offscreen layers, each 512×512, one pixel per channel/row:
+
+| Layer | Content |
+|---|---|
+| `pow` | power through the colour LUT (opaque) |
+| `mask` | RFI pixels orange, others transparent |
+| `clean` | power, flagged pixels set to the surface colour |
+| `gt` | ground-truth pixels violet, others transparent |
+
+The *overlay* view draws `pow`, then `mask` with `globalAlpha = opacity`. *Side by side* draws
+`pow | mask | clean | gt` as separate panels.
+
+Gotcha: scrolling a canvas by drawing it onto itself must use the `"copy"` composite
+operation. With the default `source-over`, transparent pixels of the shifted image leave the
+old pixels underneath in place, and flags smear into stripes.
+
+Newest data is at the top. `S.rowTime[r]` holds the estimated timestamp of display row `r`
+(the batch timestamp minus `k / rows_per_s`), which the time axis and tooltip use. In sweep
+mode only the newest 128 rows are displayed (`displayRows()`), because a sweep row takes
+seconds.
+
+When the batch header's `epoch`, `mode`, `width` or frequency grid changes, all history is
+cleared (`resetHistory`).
+
+## Colour
+
+Colour roles were chosen with a data-visualisation checklist:
+
+- **Power**: a single-hue sequential ramp (blue, dark → light), `RAMP_STOPS` in `app.js`.
+  Low power recedes into the dark surface and strong signals are light. A multi-hue map such as
+  viridis would make its yellow highs compete with the overlay colour.
+- **RFI flags**: orange `#e76624`, a hue far from the blue ramp so the overlay stays readable
+  at any power.
+- **Ground truth**: violet `#9887ef`, a different identity from the model's flags.
+- Text uses the text colours, never the series colours. Status (connection, errors) uses an
+  icon/shape plus a label, not colour alone.
+- A legend shows the ramp with its dB range and the meaning of orange/violet.
+  `legend-rfi` names the active back-end ("RFI flagged by CNN on Metis").
+
+The ramp is mirrored in `viewer/cv_viewer.py::blue_lut` so both viewers look the same.
+
+## Interaction
+
+- **Hover**: crosshair on all panels plus a tooltip with frequency, time, level (dB, decoded
+  from the uint8), model verdict and ground truth.
+- **Click** (when `source_state.tunable`): `POST /api/tune` at the clicked frequency.
+- **Controls** send `POST /api/mode|tune|params`. Sliders are debounced (200–250 ms).
+- `pollState()` (every 2 s, `GET /api/state`) updates badges, the error banner, enabled
+  modes and control values. Controls the user touched in the last 3 s are not overwritten.
+- The websocket reconnects every 1.5 s after a disconnect.
+
+## Adding a view
+
+1. Add an offscreen layer in `layers` and fill it in `onBatch` (per-pixel loop).
+2. Add an entry to `panels()` for the *split* view, or composite it in the overlay branch of
+   `render()`.
+3. Add a legend entry in `index.html` if it introduces a new colour role.
+
+## Performance
+
+Per batch the JS loop touches `n × 512` pixels per layer. At 100 rows/s that is ~200k pixel
+writes per second, which is trivial. Rendering only happens on `requestAnimationFrame` when
+something changed, scaled by the GPU via `drawImage`.

@@ -1,0 +1,106 @@
+# 5. Running and presenting the demo
+
+Open **http://\<board-ip\>:8000** in a browser on any device on the same network. A laptop
+connected to a projector works well. The board starts the demo at boot.
+
+![Web UI in overlay view, zoomed into the FM band](../img/ui-zoom.png)
+
+*(Screenshot in dev mode with simulated data. Sweep view: [ui-sweep.png](../img/ui-sweep.png).)*
+
+## The screen
+
+**Header.** The badges show:
+
+- the connection state (`live` / `disconnected`);
+- the data source (`rtl`, `replay`, `synthetic`, `iq`);
+- where the flagging runs: `CNN on Metis` on the board, `CNN on CPU` with `--device cpu`
+  ([running on a PC](06-dev-mode.md)), or `classical baseline`.
+
+**Waterfall** (main area). Frequency runs left to right and time runs top to bottom, with the
+newest data on top.
+
+- Colour encodes power in the model's input window: dark = 43 dB (noise), light = 90 dB
+  (strong). This is exactly what the model sees.
+- **Orange** pixels are flagged as RFI by the model.
+- Hover over the waterfall to read frequency, time, level and model verdict.
+- **Click** to zoom in on that frequency.
+
+**Views**
+
+| View | Shows |
+|---|---|
+| Overlay | spectrogram with the RFI mask drawn on top (adjustable opacity) |
+| Side by side | spectrogram · RFI mask · *cleaned* data (flagged pixels removed) · ground truth (replay/synthetic sources only) |
+
+**Modes**
+
+| Mode | Covers | Resolution | Speed |
+|---|---|---|---|
+| Sweep | 24–240 MHz in ~120 tuner hops | 512 channels of 0.42 MHz | one row every few seconds |
+| Zoom | 2.4 MHz around a centre frequency | 512 channels of 4.7 kHz | ~100 rows/s, real time |
+
+In sweep mode the known bands are marked above the waterfall: FM broadcast, airband, 2 m
+amateur, DAB, and the LOFAR LBA and HBA ranges.
+
+**Controls**
+
+| Control | Effect |
+|---|---|
+| Sweep / Zoom, Centre + Tune | switch mode; tune the zoom window |
+| Overlay opacity | display only |
+| Flagging threshold | probability above which a pixel counts as RFI (default 0.5). Lower values flag more. |
+| Tuner gain | RTL-SDR gain. Too high overloads the receiver, which makes the whole band look like RFI. |
+| Auto-level | shifts the levels so the noise floor stays at a fixed point of the model's input range (on by default in sweep mode) |
+| Level offset | manual version of the above: dB added to the receiver levels |
+
+**Live statistics**: rows per second, inference time per 512×512 window (a few ms on the
+Metis; 0.1–0.2 s on a PC CPU and seconds on the board's CPU, for comparison),
+inferences per second, the percentage flagged now and over time, and dropped rows (non-zero
+means something can't keep up).
+
+## A 5-minute demo script
+
+1. **The problem (sweep mode).** "This is the radio spectrum from 24 to 240 MHz, which includes
+   LOFAR's high band. The bright vertical lines are man-made transmitters: FM radio, aircraft,
+   digital radio. For a radio telescope, all of it is interference that drowns out signals that
+   are millions of times weaker."
+2. **The detection.** Point at the orange overlay. "A neural network trained on real LOFAR
+   observations marks every pixel that contains interference. It runs on the Axelera Metis
+   chip on this small board, at a few watts."
+3. **Zoom in.** Click an FM station, or airband around 118–137 MHz. "Now we look at 2.4 MHz in
+   real time, about 100 spectra per second. Each 512×512 window is classified in a few
+   milliseconds." Point at the inference time.
+4. **Mitigation.** Switch to *Side by side*. "On the right is what remains after removing the
+   flagged data. That is what a pipeline like LOFAR's would pass on to calibration and imaging."
+5. **The trade-off.** Drag the threshold. "Flag too little and interference leaks into the
+   science data. Flag too much and you throw away good data."
+6. **Ground truth (optional).** Restart with `--source replay` (see
+   [deploying](04-deploying.md#changing-options)) to show real LOFAR data next to the expert
+   labels.
+
+Talking points: LOFAR produces terabits per second, so flagging has to happen in real time,
+close to the antenna. Classical flaggers such as AOFlagger use thresholds. A learned model can
+recognise the *shape* of interference. Edge accelerators like the Metis make this feasible at
+the station.
+
+## The OpenCV viewer (optional)
+
+A lightweight alternative to the browser, useful for bring-up and debugging. It runs on any
+machine that can reach the board:
+
+```bash
+pip install pyzmq numpy opencv-python
+python viewer/cv_viewer.py --host <board-ip> --scale 1.5
+```
+
+| Key | Action |
+|---|---|
+| `q` / Esc | quit |
+| `s` / `z` | sweep / zoom mode |
+| `a` / `d` or ← / → | retune the zoom window by −/+1 MHz |
+| `+` / `-` | level offset ±2 dB |
+| `o` | toggle the overlay panel |
+| `t` | cycle the threshold 0.5 → 0.7 → 0.3 |
+
+The browser and the viewer can be used at the same time. Changes made in one show up in the
+other.
