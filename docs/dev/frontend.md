@@ -65,6 +65,9 @@ The ramp is mirrored in `viewer/cv_viewer.py::blue_lut` so both viewers look the
 - **Hover**: crosshair on all panels plus a tooltip with frequency, time, level (dB, decoded
   from the uint8), model verdict and ground truth.
 - **Click** (when `source_state.tunable`): `POST /api/tune` at the clicked frequency.
+- **Pause** (button or Space): `ws.onmessage` drops batches while `S.paused`, so the history,
+  stats and tooltip stay consistent with the frozen picture. Nothing is sent to the server. Mouse
+  clicks blur buttons, so Space pauses instead of pressing the last clicked button again.
 - **Controls** send `POST /api/mode|tune|params`. Sliders are debounced (200–250 ms).
 - `pollState()` (every 2 s, `GET /api/state`) updates badges, the error banner, enabled
   modes and control values. Controls the user touched in the last 3 s are not overwritten.

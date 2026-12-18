@@ -48,6 +48,7 @@ const S = {
   view: "overlay", alpha: 0.6, hover: null, dirty: true,
   flagHist: [], lastStats: {}, serverState: null, lastUserInput: 0,
   score: null,   // CNN vs ground truth over the visible history: {tp, fp, fn, f1}
+  paused: false, connected: false,   // paused: incoming batches are dropped, the picture stays
 };
 const layers = {};
 for (const k of ["pow", "mask", "gt", "diff"]) {
@@ -448,6 +449,29 @@ for (const b of document.querySelectorAll("[data-view]")) {
     for (const o of document.querySelectorAll("[data-view]")) o.classList.toggle("on", o === b);
   });
 }
+// Pause freezes the picture (and the stats), so it can be inspected with the tooltip. Data that
+// arrives meanwhile is dropped: on resume the waterfall continues with live rows.
+function setPaused(p) {
+  S.paused = p;
+  const b = $("btn-pause");
+  b.textContent = p ? "▶ Resume" : "⏸ Pause";
+  b.setAttribute("aria-pressed", String(p));
+  updateConn();
+}
+function updateConn() {
+  const conn = $("conn");
+  if (!S.connected) { conn.textContent = "disconnected"; conn.className = "pill pill-bad"; }
+  else if (S.paused) { conn.textContent = "paused"; conn.className = "pill pill-paused"; }
+  else { conn.textContent = "live"; conn.className = "pill pill-good"; }
+}
+$("btn-pause").addEventListener("click", () => setPaused(!S.paused));
+// A mouse click leaves the button focused, and Space would then press that button again
+// instead of pausing. Keyboard activation (detail 0) keeps the focus for keyboard users.
+document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && e.detail > 0) b.blur(); });
+document.addEventListener("keydown", (e) => {
+  if (e.code !== "Space" || e.repeat || e.target.closest("input, select, textarea, button")) return;
+  e.preventDefault(); setPaused(!S.paused);
+});
 $("alpha").addEventListener("input", (e) => {
   S.alpha = e.target.value / 100; $("alpha-val").textContent = `${e.target.value}%`; S.dirty = true;
 });
@@ -499,11 +523,10 @@ async function pollState() {
 function connect() {
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   ws.binaryType = "arraybuffer";
-  const conn = $("conn");
-  ws.onopen = () => { conn.textContent = "live"; conn.className = "pill pill-good"; };
-  ws.onmessage = (e) => onBatch(e.data);
+  ws.onopen = () => { S.connected = true; updateConn(); };
+  ws.onmessage = (e) => { if (!S.paused) onBatch(e.data); };
   ws.onclose = () => {
-    conn.textContent = "disconnected"; conn.className = "pill pill-bad";
+    S.connected = false; updateConn();
     setTimeout(connect, 1500);
   };
 }

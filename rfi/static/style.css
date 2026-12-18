@@ -18,6 +18,7 @@
   --fn: #c8382c;          /* red: ground truth only (missed) */
   --good: #0aac23;
   --critical: #dc3c3d;
+  --warning: #e0a526;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -40,6 +41,8 @@ h1 { font-size: 20px; margin: 0; font-weight: 600; }
 .pill-good::before { content: "● "; color: var(--good); }
 .pill-bad { color: var(--text-primary); border-color: var(--critical); }
 .pill-bad::before { content: "▲ "; color: var(--critical); }
+.pill-paused { color: var(--text-primary); border-color: var(--warning); }
+.pill-paused::before { content: "❚❚ "; color: var(--warning); font-size: 10px; }
 
 .banner {
   margin: 12px 20px 0; padding: 8px 12px; border: 1px solid var(--critical); border-radius: 6px;
@@ -104,6 +107,8 @@ button:disabled { opacity: .4; cursor: default; }
 .seg button:first-child { border-radius: 4px 0 0 4px; }
 .seg button:last-child { border-radius: 0 4px 4px 0; border-left: none; }
 .seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.wide { width: 100%; margin-top: 8px; }
+#btn-pause[aria-pressed="true"] { border-color: var(--warning); }
 
 .stats dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; }
 .stats dt { color: var(--text-secondary); }

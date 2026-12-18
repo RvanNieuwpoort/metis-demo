@@ -24,6 +24,9 @@ newest data on top.
 - **Orange** pixels are flagged as RFI by the model.
 - Hover over the waterfall to read frequency, time, level and model verdict.
 - **Click** to zoom in on that frequency.
+- **Pause** (or the Space bar) freezes the picture, so you can point at something and hover over
+  it. The source and the model keep running; **Resume** continues with live data, so the rows
+  that came in meanwhile are skipped. Pausing only affects your own browser.
 
 **Views**
 
@@ -48,6 +51,7 @@ amateur, DAB, and the LOFAR LBA and HBA ranges.
 |---|---|
 | Sweep / Zoom, Centre + Tune | switch mode; tune the zoom window |
 | Overlay opacity | display only |
+| Pause / Resume (Space) | freeze the picture in this browser; display only |
 | Flagging threshold | probability above which a pixel counts as RFI (default 0.5). Lower values flag more. |
 | Tuner gain | RTL-SDR gain. Too high overloads the receiver, which makes the whole band look like RFI. |
 | Auto-level | shifts the levels so the noise floor stays at a fixed point of the model's input range (on by default in sweep mode) |
