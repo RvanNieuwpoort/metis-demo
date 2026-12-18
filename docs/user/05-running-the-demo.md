@@ -33,7 +33,7 @@ newest data on top.
 | View | Shows |
 |---|---|
 | Overlay | spectrogram with the RFI mask drawn on top (adjustable opacity) |
-| Side by side | spectrogram · RFI mask. With the replay and synthetic sources also the ground truth, and the errors of the mask against the ground truth: **blue** = false positive (flagged, but not RFI), **red** = false negative (RFI that was missed). Correctly flagged pixels are left out so the errors stand out. Its title shows the F1 score over the rows on screen; hovering a pixel names its outcome. |
+| Side by side | spectrogram · RFI mask. With the replay and synthetic sources: spectrogram · ground truth · RFI mask · the errors of the mask against the ground truth: **blue** = false positive (flagged, but not RFI), **red** = false negative (RFI that was missed). Correctly flagged pixels are left out so the errors stand out. Its title shows the F1 score over the rows on screen; hovering a pixel names its outcome. |
 
 **Modes**
 

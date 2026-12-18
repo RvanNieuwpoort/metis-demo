@@ -189,8 +189,10 @@ function panels() {
   const W = plot.clientWidth, Hh = plot.clientHeight;
   const list = S.view === "overlay"
     ? [{ kind: "overlay", title: null }]
-    : [{ kind: "pow", title: "Spectrogram (model input)" }, { kind: "mask", title: `RFI mask (${backendLabel()})` },
-       ...(S.hasGt ? [{ kind: "gt", title: "Ground truth" }, { kind: "diff", title: diffTitle() }] : [])];
+    : [{ kind: "pow", title: "Spectrogram (model input)" },
+       ...(S.hasGt ? [{ kind: "gt", title: "Ground truth" }] : []),
+       { kind: "mask", title: `RFI mask (${backendLabel()})` },
+       ...(S.hasGt ? [{ kind: "diff", title: diffTitle() }] : [])];
   const n = list.length;
   const pw = (W - M.left - M.right - M.gap * (n - 1)) / n, ph = Hh - M.top - M.bottom;
   list.forEach((p, i) => Object.assign(p, { x: M.left + i * (pw + M.gap), y: M.top, w: pw, h: ph }));

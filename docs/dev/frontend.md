@@ -26,7 +26,7 @@ Offscreen layers, each 512×512, one pixel per channel/row:
 | `diff` | errors against the ground truth: false positive blue, false negative red; agreement (true positive and negative) transparent |
 
 The *overlay* view draws `pow`, then `mask` with `globalAlpha = opacity`. *Side by side* draws
-`pow | mask` as separate panels, plus `gt | diff` when the batches carry ground truth. The `diff`
+`pow | mask` as separate panels, or `pow | gt | mask | diff` when the batches carry ground truth. The `diff`
 panel title shows the F1 over the visible rows (`scoreVisible()`, recomputed per batch). True positives
 are not drawn, because in RFI-dense scenes they hide the errors; the hover tooltip still names
 every pixel's outcome.
