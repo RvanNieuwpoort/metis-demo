@@ -9,6 +9,8 @@
 #   DATA        dataset pickle (default data/dataset.pkl)
 #   BATCH       batch size (default: from GPU memory, 96 for >= 40 GB as in the thesis)
 #   WORKERS     DataLoader workers (default: Slurm CPUs - 1, max 8; else 2)
+#   PATIENCE    stop after this many epochs without improvement (default 5, as in the thesis);
+#               0 = train all epochs. A higher value also continues a run that stopped early.
 #   EXTRA       extra train.py flags, e.g. "--no-compile" or "--epochs 50"
 #   RESUME      auto (default: continue from checkpoints/last.pth if present) or none
 #   STAGE=1     copy the dataset to node-local disk ($SLURM_TMPDIR / $TMPDIR) first; faster
@@ -98,11 +100,12 @@ if [[ -n "${STAGE:-}" ]]; then
 fi
 
 echo "== train"
-resume_flag=()
-[[ "$RESUME" == none ]] || resume_flag=(--resume "$RESUME")
+train_flags=()
+[[ "$RESUME" == none ]] || train_flags=(--resume "$RESUME")
+[[ -z "${PATIENCE:-}" ]] || train_flags+=(--patience "$PATIENCE")
 # shellcheck disable=SC2086  # EXTRA is a list of flags
 python training/train.py --data "$DATA" --out "$CKPT" --batch-size "$BATCH" --workers "$WORKERS" \
-  "${resume_flag[@]}" $EXTRA
+  "${train_flags[@]}" $EXTRA
 echo "== evaluate"
 python training/evaluate.py --checkpoint "$CKPT/best.pth" --data "$DATA" --out "$ART"
 echo "== export ONNX"

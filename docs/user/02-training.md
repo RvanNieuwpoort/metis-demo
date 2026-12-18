@@ -47,6 +47,7 @@ SKIP_SETUP=1 training/run_all.sh    # reuse an existing .venv-train
 EXTRA="--no-compile" training/run_all.sh   # extra train.py flags, e.g. if torch.compile fails
 BATCH=24 training/run_all.sh        # batch size (default: from GPU memory, 96 on >= 40 GB as in the thesis)
 RESUME=none training/run_all.sh     # start training over instead of continuing checkpoints/last.pth
+PATIENCE=20 training/run_all.sh     # early stopping after 20 epochs without improvement (default 5); 0 = off
 ```
 
 Follow progress in the console, or in `checkpoints/train_log.csv` (one line per epoch with loss,
@@ -55,7 +56,17 @@ validation AUROC/AUPRC/F1 and seconds).
 **Interrupting is safe.** After every epoch the complete training state is saved in
 `checkpoints/last.pth`. Run the same command again to continue where it stopped. When training
 has finished, a new run skips straight to evaluation. To start over, use `RESUME=none` or delete
-`checkpoints/`. By hand:
+`checkpoints/`.
+
+**Early stopping.** Training stops when the validation score (0.2·AUROC + 0.4·AUPRC + 0.4·F1)
+has not improved for `PATIENCE` epochs (default 5, as in the thesis). The epoch scores are noisy,
+so this can stop while the learning rate is still high, long before the 110 epochs. To give it
+more time, use `PATIENCE=20`, or `PATIENCE=0` to train all epochs. A run that has already
+stopped early does not have to start over: run it again with a higher `PATIENCE`, and it
+continues from `checkpoints/last.pth` where it stopped, then evaluates and exports the new best
+model.
+
+By hand:
 
 ```bash
 source .venv-train/bin/activate
@@ -95,6 +106,7 @@ override it with `sbatch --partition=...`. For an account, remove one `#` from t
 sbatch training/slurm/train.sbatch
 sbatch --partition=gpu --account=myproject --time=08:00:00 training/slurm/train.sbatch
 STAGE=1 BATCH=48 sbatch training/slurm/train.sbatch    # variables of train_job.sh are passed on
+PATIENCE=20 sbatch training/slurm/train.sbatch         # continue a run that stopped early
 squeue --me                                            # state
 tail -f slurm-rfi-train-<jobid>.out                    # progress
 ```

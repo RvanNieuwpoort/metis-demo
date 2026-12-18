@@ -47,7 +47,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--out", type=Path, default=Path("checkpoints"), help="output directory")
     ap.add_argument("--epochs", type=int, default=100, help="cosine epochs (after warm-up)")
     ap.add_argument("--warmup-epochs", type=int, default=10)
-    ap.add_argument("--patience", type=int, default=5, help="early-stopping patience (epochs)")
+    ap.add_argument("--patience", type=int, default=5, help="stop after this many epochs without improvement; 0 = never stop early")
     ap.add_argument("--batch-size", type=int, default=96,
                     help="thesis: 96 (needs a large GPU); use 16-32 on 8-12 GB cards")
     ap.add_argument("--val-batch-size", type=int, default=12)
@@ -154,8 +154,17 @@ def main() -> None:
                 scheduler.step()
         print(f"resumed from {resume} at epoch {start_epoch} (best composite {best:.4f})", flush=True)
         if ck.get("finished"):
-            print("training had already finished; nothing to do. Delete last.pth to train again.")
-            return
+            # checkpoints from before "stopped_early" was recorded: early if epochs were left
+            early = ck.get("stopped_early", start_epoch < a.warmup_epochs + a.epochs)
+            if early and (a.patience == 0 or bad < a.patience):
+                # stopped early before, but the patience is larger now: train on
+                print(f"training stopped early at epoch {start_epoch}; continuing with patience "
+                      f"{a.patience or 'off'}", flush=True)
+            else:
+                print("training had already finished; nothing to do. Delete last.pth (RESUME=none "
+                      "in the scripts) to train again, or raise --patience to continue a run "
+                      "that stopped early.")
+                return
 
     if dev.type == "cuda":
         torch.set_float32_matmul_precision("high")
@@ -191,14 +200,14 @@ def main() -> None:
 
     total = a.warmup_epochs + a.epochs
 
-    def save_last(epoch: int, finished: bool) -> None:
+    def save_last(epoch: int, finished: bool, stopped_early: bool) -> None:
         """Complete training state after every epoch, for --resume (written atomically)."""
         tmp = a.out / "last.pth.tmp"
         torch.save({"epoch": epoch, "model_state_dict": model.state_dict(),
                     "optimizer_state_dict": optimizer.state_dict(),
                     "scheduler_state_dict": scheduler.state_dict(),
                     "scaler_state_dict": scaler.state_dict(), "best": best, "bad": bad,
-                    "finished": finished}, tmp)
+                    "finished": finished, "stopped_early": stopped_early}, tmp)
         tmp.replace(a.out / "last.pth")
 
     for epoch in range(start_epoch, total):
@@ -255,8 +264,8 @@ def main() -> None:
             print(f"  new best -> {path}", flush=True)
         else:
             bad += 1
-        stop = bad >= a.patience
-        save_last(epoch + 1, finished=stop or epoch + 1 == total)
+        stop = a.patience > 0 and bad >= a.patience
+        save_last(epoch + 1, finished=stop or epoch + 1 == total, stopped_early=stop)
         if stop:
             print(f"no improvement for {a.patience} epochs: stopping", flush=True)
             break

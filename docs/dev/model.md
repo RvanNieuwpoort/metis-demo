@@ -83,7 +83,7 @@ Input layout: NCHW `(1, 1, 512, 512)` for PyTorch/ONNX; NHWC int8 on the Metis.
 | schedule | 10 epochs linear warm-up (from 1e-6) → cosine annealing over 100 epochs to 1e-6 |
 | batch | 96 (`--batch-size`) |
 | precision | fp16 autocast + GradScaler; `torch.compile` |
-| model selection | composite `0.2·AUROC + 0.4·AUPRC + 0.4·F1` on validation; early stop after 5 epochs without improvement |
+| model selection | composite `0.2·AUROC + 0.4·AUPRC + 0.4·F1` on validation; early stop after 5 epochs without improvement (`--patience`, `PATIENCE=` in the scripts; 0 = off) |
 
 `pos_weight = 9` compensates for class imbalance: RFI is a few percent of the pixels. Dice
 optimises overlap directly.
