@@ -356,11 +356,15 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--zoom-avg", type=int, default=d.sdr.zoom_avg,
                     help="FFTs averaged per zoom row")
     ap.add_argument("--zoom-offset", type=float, default=d.zoom.db_offset,
-                    help="dB offset RTL->model domain in zoom mode")
+                    help="dB offset RTL->model domain in zoom mode (when auto-level is off)")
     ap.add_argument("--sweep-offset", type=float, default=d.sweep.db_offset,
                     help="dB offset in sweep mode (when auto-level is off)")
+    ap.add_argument("--no-zoom-auto-level", action="store_true",
+                    help="use the fixed zoom offset instead of auto-levelling")
     ap.add_argument("--no-sweep-auto-level", action="store_true",
                     help="use the fixed sweep offset instead of auto-levelling")
+    ap.add_argument("--level-target", type=float, default=d.zoom.auto_target_db,
+                    help="auto-level: noise floor in the model's dB domain (LOFAR training data: ~61)")
     ap.add_argument("--threshold", type=float, default=d.threshold, help="flagging probability")
     ap.add_argument("--infer-stride", type=int, default=d.infer_stride,
                     help="zoom: run the model every N new rows")
@@ -385,7 +389,9 @@ def settings_from_args(a: argparse.Namespace) -> Settings:
     s.sdr.zoom_avg = a.zoom_avg
     s.zoom.db_offset = a.zoom_offset
     s.sweep.db_offset = a.sweep_offset
+    s.zoom.auto_level = not a.no_zoom_auto_level
     s.sweep.auto_level = not a.no_sweep_auto_level
+    s.zoom.auto_target_db = s.sweep.auto_target_db = a.level_target
     return s
 
 

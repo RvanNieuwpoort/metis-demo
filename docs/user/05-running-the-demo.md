@@ -54,8 +54,8 @@ amateur, DAB, and the LOFAR LBA and HBA ranges.
 | Pause / Resume (Space) | freeze the picture in this browser; display only |
 | Flagging threshold | probability above which a pixel counts as RFI (default 0.5). Lower values flag more. |
 | Tuner gain | RTL-SDR gain. Too high overloads the receiver, which makes the whole band look like RFI. |
-| Auto-level | shifts the levels so the noise floor stays at a fixed point of the model's input range (on by default in sweep mode) |
-| Level offset | manual version of the above: dB added to the receiver levels |
+| Auto-level | shifts the levels so the noise floor sits at 61 dB, where it is in the LOFAR training data (on by default). Turn it off only to experiment. |
+| Level offset | manual version of the above: dB added to the receiver levels (turns auto-level off) |
 
 **Live statistics**: rows per second, inference time per 512×512 window (a few ms on the
 Metis; 0.1–0.2 s on a PC CPU and seconds on the board's CPU, for comparison),
@@ -71,16 +71,24 @@ means something can't keep up).
 2. **The detection.** Point at the orange overlay. "A neural network trained on real LOFAR
    observations marks every pixel that contains interference. It runs on the Axelera Metis
    chip on this small board, at a few watts."
-3. **Zoom in.** Click an FM station, or airband around 118–137 MHz. "Now we look at 2.4 MHz in
-   real time, about 100 spectra per second. Each 512×512 window is classified in a few
-   milliseconds." Point at the inference time.
-4. **Mitigation.** Switch to *Side by side*. "On the right is what remains after removing the
-   flagged data. That is what a pipeline like LOFAR's would pass on to calibration and imaging."
+3. **Zoom in.** Click the airband (118–137 MHz) or the 2 m amateur band (144–146 MHz), where
+   short transmissions come and go. "Now we look at 2.4 MHz in real time, about 100 spectra
+   per second. Each 512×512 window is classified in a few milliseconds." Point at the
+   inference time.
+4. **Side by side.** Switch to *Side by side*. "Left the data, then what the network flags.
+   Everything flagged is removed before calibration and imaging." With the replay or
+   synthetic source, point at the comparison with the ground truth: green is found, red is
+   missed, blue is flagged by mistake.
 5. **The trade-off.** Drag the threshold. "Flag too little and interference leaks into the
    science data. Flag too much and you throw away good data."
 6. **Ground truth (optional).** Restart with `--source replay` (see
    [deploying](04-deploying.md#changing-options)) to show real LOFAR data next to the expert
    labels.
+
+**Avoid zooming into FM (88–108 MHz)** unless you want to make this point: LOFAR doesn't
+observe the FM band, so the network has never seen an FM station. It marks the edges of each
+station but not the inside. "A network only knows what it was trained on" is a good story,
+but not as the first thing you show.
 
 Talking points: LOFAR produces terabits per second, so flagging has to happen in real time,
 close to the antenna. Classical flaggers such as AOFlagger use thresholds. A learned model can

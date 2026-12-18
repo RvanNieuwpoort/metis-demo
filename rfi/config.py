@@ -11,7 +11,7 @@ import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .preprocess import RTL_LOFAR_DB_OFFSET, SPECTROGRAM_SIZE
+from .preprocess import LOFAR_NOISE_FLOOR_DB, RTL_LOFAR_DB_OFFSET, SPECTROGRAM_SIZE
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MODELS_DIR = REPO_ROOT / "models"
@@ -29,9 +29,9 @@ class ModeParams:
     #: dB added to the RTL PSD before the 43..90 dB model window
     db_offset: float = RTL_LOFAR_DB_OFFSET
     #: if True, db_offset is adapted continuously so the median noise floor lands on auto_target_db
-    auto_level: bool = False
-    #: target noise floor (model dB domain) for auto-level
-    auto_target_db: float = 55.0
+    auto_level: bool = True
+    #: target noise floor (model dB domain) for auto-level: that of the LOFAR training data
+    auto_target_db: float = LOFAR_NOISE_FLOOR_DB
 
 
 @dataclass
@@ -79,7 +79,7 @@ class Settings:
 
     sdr: SdrParams = field(default_factory=SdrParams)
     zoom: ModeParams = field(default_factory=ModeParams)
-    sweep: ModeParams = field(default_factory=lambda: ModeParams(auto_level=True))
+    sweep: ModeParams = field(default_factory=ModeParams)
 
     #: what flags the data: "cnn" (trained U-Net), "baseline" (classical) or "null"
     backend: str = "cnn"

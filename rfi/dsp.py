@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .preprocess import EPS
+from .preprocess import EPS, LOFAR_NOISE_FLOOR_DB
 
 #: Sample-rate normalisation used by ``matplotlib.mlab.psd`` when no ``Fs`` is
 #: given. The thesis computed RTL PSDs with ``mlab.psd(samples, NFFT=512)``
@@ -147,7 +147,7 @@ class LevelControl:
     """
 
     def __init__(self, db_offset: float, auto_level: bool = False,
-                 auto_target_db: float = 55.0, alpha: float = 0.05):
+                 auto_target_db: float = LOFAR_NOISE_FLOOR_DB, alpha: float = 0.05):
         self.db_offset = float(db_offset)
         self.auto_level = bool(auto_level)
         self.auto_target_db = float(auto_target_db)

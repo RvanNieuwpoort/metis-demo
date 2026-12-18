@@ -83,15 +83,21 @@ so an additive offset is needed:
 model_dB = 10·log10(P) + db_offset
 ```
 
-- **Zoom default**: `db_offset = 112` (`RTL_LOFAR_DB_OFFSET`, from the thesis, determined
-  for tuner gain 10 dB) to bring RTL levels into the range of the LOFAR training data. The
-  right value depends on gain, antenna and environment. Check with
-  `python -m rfi.sdr_source`, which prints the median (noise floor) in the model domain. It
-  should sit well inside the 43–90 dB window, towards its lower end.
-- **Sweep default**: **auto-level**. `dsp.LevelControl` estimates the noise floor as the
-  median of each row (RFI occupies a minority of channels), smooths it with an exponential
+- **Default (zoom and sweep): auto-level.** `dsp.LevelControl` estimates the noise floor as
+  the median of each row (RFI occupies a minority of channels), smooths it with an exponential
   moving average (α = 0.05), snaps on jumps larger than 10 dB (retune or gain change), and
-  sets `db_offset = auto_target_db − floor`, with `auto_target_db = 55`.
+  sets `db_offset = auto_target_db − floor`. The target is `LOFAR_NOISE_FLOOR_DB = 61`: the
+  median of the RFI-free pixels in the LOFAR test split is 60.8 dB. `--level-target` changes
+  it; `--no-zoom-auto-level` / `--no-sweep-auto-level` switch to a fixed offset.
+- **Fixed offset**: `db_offset = 112` (`RTL_LOFAR_DB_OFFSET`, from the thesis, determined for
+  tuner gain 10 dB). The right value depends on gain, antenna and environment. Check with
+  `python -m rfi.sdr_source`, which prints the median (noise floor) in the model domain: it
+  should be close to 61 dB.
+
+Why the floor matters so much: with the floor at 52 dB, the smooth noise of heavily averaged
+zoom rows (about 0.6 dB spread, against about 2 dB in LOFAR data) looks unlike anything in the
+training data, and the model flags most of the background. On the synthetic airband scene
+that gives F1 0.05; with the floor at 61 dB, F1 1.0.
 
 Both are adjustable live from the UI. Changing the **gain** changes the RTL levels by about
 that many dB, so with a fixed offset the model input shifts too. That is why the UI shows the
@@ -108,8 +114,15 @@ differs from them in noise statistics (integration time per pixel), absolute lev
 dynamic range (8 bit), channel width (especially in sweep mode), and the kind of RFI. Expect:
 
 - good behaviour on narrowband carriers and broadband bursts (shape-wise similar);
-- sensitivity to the level offset. Too high and everything looks like RFI; too low and
-  nothing does;
+- sensitivity to the level offset. Keep the noise floor near 61 dB (auto-level does this).
+  Far above it, everything looks like RFI; far below it, the model either misses everything or
+  (with very smooth noise) flags the background;
+- **FM broadcast (88–108 MHz) is mostly missed in zoom mode.** LOFAR does not observe this band
+  (LBA 10–90 MHz, HBA 110–240 MHz, FM filtered out), so the training data has no FM stations.
+  In a 2.4 MHz zoom window an FM station is a ~40-channel block that is always on; the model
+  marks its edges but not its interior (synthetic scene: precision 1.0, recall 0.25). Narrow
+  or intermittent signals (airband, 2 m, carriers) are found almost perfectly. Fixing FM would
+  need fine-tuning on FM-like data;
 - coarser and more "everything" flagging in sweep mode, where 0.42 MHz channels are much
   wider than LOFAR's.
 

@@ -82,10 +82,13 @@ stations.
 
 ```
 mode=zoom rows=490 in 5.0 s -> 98.0 rows/s
-model-domain dB: median 52.3, max 81.0, offset 112.0 (model window is 43..90 dB)
+model-domain dB: median 61.0, max 89.7, offset 120.7 (model window is 43..90 dB)
   channel 211    99.6680 MHz   80.4 dB
   ...
 ```
+
+Auto-level is on by default, so the median always comes out near 61 dB, where the model
+expects the noise floor. The offset shows how far the levels had to be shifted to get there.
 
 Also try `--mode sweep --seconds 10`. One sweep of 24–240 MHz should take a few seconds.
 

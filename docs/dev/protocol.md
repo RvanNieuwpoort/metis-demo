@@ -89,7 +89,7 @@ Parameters:
 
 ```json
 {"mode": "zoom", "modes": ["sweep", "zoom"], "epoch": 3, "tunable": true, "center_hz": 98.0e6,
- "gain": 10.0, "db_offset": 112.0, "auto_level": false, "auto_target_db": 55.0,
+ "gain": 10.0, "db_offset": 113.4, "auto_level": true, "auto_target_db": 61.0,
  "sweep_start_hz": 24e6, "sweep_stop_hz": 240e6, "zoom_avg": 48}
 ```
 

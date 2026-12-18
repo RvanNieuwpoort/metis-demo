@@ -30,7 +30,7 @@ import numpy as np
 
 from . import dsp
 from .config import ModeParams, SdrParams, Settings
-from .preprocess import SPECTROGRAM_SIZE, power_to_db
+from .preprocess import LOFAR_NOISE_FLOOR_DB, SPECTROGRAM_SIZE, power_to_db
 
 LOG = logging.getLogger(__name__)
 
@@ -305,7 +305,7 @@ class SyntheticSource(Source):
         self.mode = settings.mode
         self.rate = settings.replay_rate
         self.sweep_rate = 1.0  # rows/s in sweep mode
-        self.floor_db = 52.0
+        self.floor_db = LOFAR_NOISE_FLOOR_DB  # where auto-level would put a real receiver
         self.epoch = 0
         self.rng = np.random.default_rng(seed)
         self.emitters = self._make_scene()

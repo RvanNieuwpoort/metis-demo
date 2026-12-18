@@ -25,7 +25,8 @@ The web UI shows pipeline errors in a red banner under the header.
 
 | Symptom | Cause / fix |
 |---|---|
-| **Everything flagged** | Levels too high for the model, or the receiver is overloaded. Lower the *level offset* (try steps of 5 dB) or enable *Auto-level*. Lower the tuner gain, especially near strong FM transmitters. |
+| **Everything flagged** | The noise floor is far from where the model expects it (61 dB): too high, or too low with very smooth noise. Turn *Auto-level* back on. If it is on, the receiver may be overloaded: lower the tuner gain, especially near strong FM transmitters. |
+| **FM stations not flagged** (zoom) | Expected: LOFAR doesn't observe 88–108 MHz, so the model has never seen FM stations. It marks their edges only. Zoom into the airband or 2 m band instead, see [running the demo](05-running-the-demo.md#a-5-minute-demo-script). |
 | **Nothing flagged**, waterfall almost black | Levels too low: raise the offset or the gain. The waterfall colour is exactly the model input; noise should be visible as dark blue, not black. |
 | Whole rows flagged when retuning | The first rows after a retune contain settling transients. They scroll away. |
 | Model flags the centre of the zoom window | DC spike of the tuner. `dc_fix` is on by default, see [signal-processing](../dev/signal-processing.md#dc-spike). |

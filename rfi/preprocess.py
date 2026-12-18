@@ -38,6 +38,12 @@ THESIS_QUANT_ZERO = 5
 # (thesis value for an RTL-SDR at gain 10 dB, PSD as in matplotlib.mlab.psd).
 RTL_LOFAR_DB_OFFSET = 112.0
 
+# Typical noise floor of the LOFAR training data: the median of the RFI-free pixels of the test
+# split is 60.8 dB. Auto-level puts the receiver's noise floor here. Much lower floors (e.g. 52 dB
+# with the smooth noise of heavily averaged RTL rows) look unlike anything in training, and the
+# model then flags large parts of the background.
+LOFAR_NOISE_FLOOR_DB = 61.0
+
 EPS = 1e-8
 
 

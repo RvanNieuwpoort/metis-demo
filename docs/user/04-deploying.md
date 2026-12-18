@@ -57,7 +57,8 @@ All options are listed by `python -m rfi.pipeline --help`. Useful ones:
 | `--mode` | `sweep` | start in `sweep` (24–240 MHz) or `zoom` |
 | `--center` | `100e6` | zoom centre frequency (Hz) |
 | `--gain` | `10` | tuner gain in dB, or `auto` |
-| `--zoom-offset` | `112` | dB added to RTL levels in zoom mode ([why](../dev/signal-processing.md#level-calibration)) |
+| `--level-target` | `61` | auto-level: noise floor in the model's dB domain, as in the LOFAR training data ([why](../dev/signal-processing.md#level-calibration)) |
+| `--no-zoom-auto-level` | off | use the fixed `--zoom-offset` (default `112`) instead of auto-level |
 | `--threshold` | `0.5` | flagging probability |
 | `--infer-stride` | `32` | zoom: run the model every N new rows |
 | `--device` | `metis` (service) | where the CNN runs: `metis`, `cpu` (the board's A53 cores, slow), `auto` |
