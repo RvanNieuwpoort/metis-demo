@@ -1,5 +1,5 @@
 /* Dark theme (projector/demo friendly). Colour roles follow docs/dev/frontend.md:
-   power = single-hue blue sequential ramp, RFI = orange, ground truth = violet. */
+   power = single-hue blue sequential ramp, RFI = orange, ground truth = pink. */
 :root {
   color-scheme: dark;
   --page: #0b0b0b;
@@ -12,7 +12,7 @@
   --border: rgba(255, 255, 255, 0.10);
   --accent: #338ced;      /* blue, also the power ramp hue */
   --rfi: #e76624;         /* orange: CNN flags */
-  --gt: #9887ef;          /* violet: ground truth */
+  --gt: #d95bbf;          /* pink: ground truth (violet was too close to the blue ramp) */
   --fp: #4a7ff0;          /* blue: CNN only */
   --fn: #c8382c;          /* red: ground truth only (missed) */
   --good: #0aac23;
@@ -108,7 +108,6 @@ button:disabled { opacity: .4; cursor: default; }
 button.wide { width: 100%; margin-top: 8px; }
 button .ico { font-size: 10px; letter-spacing: -1px; vertical-align: 1px; }
 #btn-pause[aria-pressed="true"] { border-color: var(--warning); }
-.legend-item.off { opacity: .4; text-decoration: line-through; }
 
 .stats dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; }
 .stats dt { color: var(--text-secondary); }

@@ -62,7 +62,13 @@
         <button id="btn-split" data-view="split">Side by side</button>
       </div>
       <button id="btn-pause" class="wide" aria-pressed="false" title="Freeze the waterfall to inspect it (Space). The source keeps running; Resume shows live data again."><span class="ico">&#x275A;&#x275A;</span> Pause</button>
-      <button id="btn-flags" class="wide" aria-pressed="true" title="Show or hide the RFI flags on the spectrogram (F). Works while paused.">Hide RFI flags</button>
+      <div class="row">On the spectrogram
+        <div class="seg" role="group" aria-label="Flags drawn on the spectrogram" title="What the overlay view draws on the spectrogram (F cycles). Works while paused.">
+          <button data-flags="off">Off</button>
+          <button data-flags="gt" title="Ground truth (replay and synthetic sources only)">Truth</button>
+          <button data-flags="mask" class="on">Model</button>
+        </div>
+      </div>
       <label class="row">Overlay opacity <output id="alpha-val">60%</output>
         <input id="alpha" type="range" min="0" max="100" value="60"></label>
     </div>

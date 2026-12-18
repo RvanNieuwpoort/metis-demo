@@ -15,7 +15,7 @@ const COLORS = {
   grid: CSS.getPropertyValue("--grid").trim() || "#303030",
   axis: CSS.getPropertyValue("--axis").trim() || "#474747",
   rfi: [0xe7, 0x66, 0x24],
-  gt: [0x98, 0x87, 0xef],
+  gt: [0xd9, 0x5b, 0xbf],   // pink: stands out on the blue spectrogram in the overlay
   // Errors of the CNN against the ground truth (true positives are not drawn: they would hide
   // the errors). Checked with the dataviz palette validator on the dark surface.
   fp: [0x4a, 0x7f, 0xf0],   // blue: flagged by the CNN only
@@ -47,7 +47,7 @@ const S = {
   view: "overlay", alpha: 0.6, hover: null, dirty: true,
   flagHist: [], lastStats: {}, serverState: null, lastUserInput: 0,
   score: null,   // CNN vs ground truth over the visible history: {tp, fp, fn, f1}
-  showFlags: true,   // overlay view: draw the RFI mask on the spectrogram
+  flags: "mask",   // overlay view draws: "mask" (model), "gt" (ground truth) or "off"
   paused: false, connected: false,   // paused: incoming batches are dropped, the picture stays
 };
 const layers = {};
@@ -124,7 +124,7 @@ function onBatch(buf) {
 
   if (h.epoch !== S.epoch || h.mode !== S.mode || h.width !== S.W ||
       h.f_start !== S.fStart || h.f_step !== S.fStep) resetHistory(h);
-  if (S.hasGt !== !!gt) { S.hasGt = !!gt; updateLegend(); }
+  if (S.hasGt !== !!gt) { S.hasGt = !!gt; updateFlags(); }
 
   const W = S.W, nIn = h.n_rows, n = Math.min(nIn, H);
   // shift history down by n rows (row 0 = newest, at the top)
@@ -226,8 +226,8 @@ function render() {
     const hd = displayRows();
     if (p.kind === "overlay") {
       c.drawImage(layers.pow, 0, 0, S.W, hd, p.x, p.y, p.w, p.h);
-      if (S.showFlags) {
-        c.globalAlpha = S.alpha; c.drawImage(layers.mask, 0, 0, S.W, hd, p.x, p.y, p.w, p.h); c.globalAlpha = 1;
+      if (S.flags !== "off") {
+        c.globalAlpha = S.alpha; c.drawImage(layers[S.flags], 0, 0, S.W, hd, p.x, p.y, p.w, p.h); c.globalAlpha = 1;
       }
     } else {
       c.drawImage(layers[p.kind], 0, 0, S.W, hd, p.x, p.y, p.w, p.h);
@@ -373,9 +373,11 @@ function updateTitles() {
 function outcome(m, g) {
   return m && g ? "true positive" : m ? "false positive" : g ? "false negative" : "true negative";
 }
-function updateLegend() {   // ground truth and the comparison are only drawn in the side-by-side view
-  const on = S.hasGt && S.view === "split";
-  for (const id of ["legend-gt", "legend-fp", "legend-fn"]) $(id).hidden = !on;
+function updateLegend() {   // only the colours that are on screen
+  const split = S.view === "split", gt = S.hasGt && split;
+  for (const id of ["legend-fp", "legend-fn"]) $(id).hidden = !gt;
+  $("legend-gt").hidden = !(gt || (!split && S.flags === "gt"));
+  $("legend-rfi").parentElement.hidden = !split && S.flags !== "mask";
 }
 function backendLabel() {
   const b = S.serverState?.backend;
@@ -449,7 +451,7 @@ $("btn-tune").addEventListener("click", () => {
 $("center").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btn-tune").click(); });
 for (const b of document.querySelectorAll("[data-view]")) {
   b.addEventListener("click", () => {
-    S.view = b.dataset.view; S.dirty = true; updateLegend(); updateFlagsButton();
+    S.view = b.dataset.view; S.dirty = true; updateFlags();
     for (const o of document.querySelectorAll("[data-view]")) o.classList.toggle("on", o === b);
   });
 }
@@ -473,23 +475,29 @@ $("btn-pause").addEventListener("click", () => setPaused(!S.paused));
 // A mouse click leaves the button focused, and Space would then press that button again
 // instead of pausing. Keyboard activation (detail 0) keeps the focus for keyboard users.
 document.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && e.detail > 0) b.blur(); });
-// Overlay view: show or hide the flags. Display only, so it also works while paused (the
-// picture is redrawn from the kept layers).
-function setShowFlags(on) {
-  S.showFlags = on; S.dirty = true;
-  updateFlagsButton();
+// Overlay view: draw the model's flags, the ground truth, or nothing on the spectrogram.
+// Display only, so it also works while paused (the picture is redrawn from the kept layers).
+function setFlags(f) {
+  S.flags = f; S.dirty = true;
+  updateFlags();
 }
-function updateFlagsButton() {
-  const b = $("btn-flags"), overlay = S.view === "overlay";
-  b.textContent = S.showFlags ? "Hide RFI flags" : "Show RFI flags";
-  b.setAttribute("aria-pressed", String(S.showFlags));
-  b.disabled = !overlay;   // side by side always shows the mask in its own panel
-  $("legend-rfi").parentElement.classList.toggle("off", overlay && !S.showFlags);
+function flagChoices() { return S.hasGt ? ["off", "gt", "mask"] : ["off", "mask"]; }
+function updateFlags() {
+  if (!flagChoices().includes(S.flags)) S.flags = "mask";   // ground truth went away
+  for (const b of document.querySelectorAll("[data-flags]")) {
+    b.classList.toggle("on", b.dataset.flags === S.flags);
+    // side by side has its own panels; ground truth only exists for replay/synthetic data
+    b.disabled = S.view !== "overlay" || (b.dataset.flags === "gt" && !S.hasGt);
+  }
+  updateLegend();
 }
-$("btn-flags").addEventListener("click", () => setShowFlags(!S.showFlags));
+for (const b of document.querySelectorAll("[data-flags]")) b.addEventListener("click", () => setFlags(b.dataset.flags));
 document.addEventListener("keydown", (e) => {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, select, textarea")) return;
-  if (e.code === "KeyF" && S.view === "overlay") { e.preventDefault(); setShowFlags(!S.showFlags); return; }
+  if (e.code === "KeyF" && S.view === "overlay") {   // cycle off -> ground truth -> model
+    const c = flagChoices();
+    e.preventDefault(); setFlags(c[(c.indexOf(S.flags) + 1) % c.length]); return;
+  }
   if (e.code !== "Space" || e.target.closest("button")) return;
   e.preventDefault(); setPaused(!S.paused);
 });
@@ -553,6 +561,7 @@ function connect() {
 }
 
 drawRamp();
+updateFlags();
 connect();
 pollState();
 setInterval(pollState, 2000);

@@ -30,7 +30,7 @@ import zmq
 
 SURFACE = (25, 25, 25)  # BGR
 RFI_BGR = (36, 102, 231)  # orange #e76624
-GT_BGR = (239, 135, 152)  # violet #9887ef
+GT_BGR = (191, 91, 217)  # pink #d95bbf, as in the web UI
 # arrow-key codes differ per OpenCV backend (GTK, Qt, Windows); a/d always work
 LEFT = (ord("a"), 81, 65361, 2424832)
 RIGHT = (ord("d"), 83, 65363, 2555904)

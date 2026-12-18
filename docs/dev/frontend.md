@@ -22,7 +22,7 @@ Offscreen layers, each 512×512, one pixel per channel/row:
 |---|---|
 | `pow` | power through the colour LUT (opaque) |
 | `mask` | RFI pixels orange, others transparent |
-| `gt` | ground-truth pixels violet, others transparent |
+| `gt` | ground-truth pixels pink, others transparent |
 | `diff` | errors against the ground truth: false positive blue, false negative red; agreement (true positive and negative) transparent |
 
 The *overlay* view draws `pow`, then `mask` with `globalAlpha = opacity`. *Side by side* draws
@@ -52,10 +52,12 @@ Colour roles were chosen with a data-visualisation checklist:
   viridis would make its yellow highs compete with the overlay colour.
 - **RFI flags**: orange `#e76624`, a hue far from the blue ramp so the overlay stays readable
   at any power.
-- **Ground truth**: violet `#9887ef`, a different identity from the model's flags.
+- **Ground truth**: pink `#d95bbf`, a different identity from the model's flags. It is also drawn
+  over the spectrogram in the overlay view, so it needs a hue far from the blue ramp (an earlier
+  violet was barely visible there).
 - Text uses the text colours, never the series colours. Status (connection, errors) uses an
   icon/shape plus a label, not colour alone.
-- A legend shows the ramp with its dB range and the meaning of orange/violet.
+- A legend shows the ramp with its dB range and the meaning of orange/pink.
   `legend-rfi` names the active back-end ("RFI flagged by CNN on Metis").
 
 The ramp is mirrored in `viewer/cv_viewer.py::blue_lut` so both viewers look the same.
@@ -65,9 +67,10 @@ The ramp is mirrored in `viewer/cv_viewer.py::blue_lut` so both viewers look the
 - **Hover**: crosshair on all panels plus a tooltip with frequency, time, level (dB, decoded
   from the uint8), model verdict and ground truth.
 - **Click** (when `source_state.tunable`): `POST /api/tune` at the clicked frequency.
-- **Hide/Show RFI flags** (button or F, overlay view only): `S.showFlags` decides whether
-  `render()` draws the `mask` layer over `pow`. Rendering works from the kept layers, so it
-  also works while paused.
+- **On the spectrogram: Off / Truth / Model** (buttons or F, overlay view only): `S.flags`
+  (`"off"`, `"gt"`, `"mask"`) decides which layer `render()` draws over `pow`. *Truth* is
+  disabled without ground truth. Rendering works from the kept layers, so it also works while
+  paused. The legend shows only the colours on screen.
 - **Pause** (button or Space): `ws.onmessage` drops batches while `S.paused`, so the history,
   stats and tooltip stay consistent with the frozen picture. Nothing is sent to the server. Mouse
   clicks blur buttons, so Space pauses instead of pressing the last clicked button again.
