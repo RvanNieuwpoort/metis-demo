@@ -82,9 +82,12 @@ should go on a scratch file system, use `DATA_DIR=/scratch/$USER/rfi FOR_GPU=1 t
 and pass `DATA=/scratch/$USER/rfi/dataset.pkl` when you submit.
 
 **2. Adapt the job script** to your site, if needed: `training/slurm/train.sbatch` asks for 1 GPU,
-8 CPUs and 24 hours. Memory is the cluster's default: the dataset is memory-mapped, so a few GB
-are enough. Add `--mem=32G` to cache the whole dataset in RAM. Most clusters also want a partition and/or account: remove
-one `#` from those lines, or pass them to `sbatch`.
+8 CPUs and 4 hours (on an H100 an epoch takes about 35 s, so a full run is about an hour; if
+time runs out, submitting again resumes from `last.pth`). Memory is the cluster's default: the
+dataset is memory-mapped, so a few GB are enough. Add `--mem=32G` to cache the whole dataset in
+RAM. The script uses partition `gpu_h100`: change that line to your cluster's GPU partition, or
+override it with `sbatch --partition=...`. For an account, remove one `#` from that line, or pass
+`--account` to `sbatch`.
 
 **3. Submit** from the repository root:
 
