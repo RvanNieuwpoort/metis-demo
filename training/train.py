@@ -161,9 +161,11 @@ def main() -> None:
                 print(f"training stopped early at epoch {start_epoch}; continuing with patience "
                       f"{a.patience or 'off'}", flush=True)
             else:
-                print("training had already finished; nothing to do. Delete last.pth (RESUME=none "
-                      "in the scripts) to train again, or raise --patience to continue a run "
-                      "that stopped early.")
+                why = (f"it stopped early after {bad} epochs without improvement and --patience is "
+                       f"{a.patience}" if early else f"all {start_epoch} epochs are done")
+                print(f"training had already finished ({why}); nothing to do. Delete last.pth "
+                      "(RESUME=none in the scripts) to train again, or raise --patience "
+                      "(PATIENCE= in the scripts) to continue a run that stopped early.")
                 return
 
     if dev.type == "cuda":

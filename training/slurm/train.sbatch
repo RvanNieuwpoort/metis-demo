@@ -8,6 +8,9 @@
 #     sbatch --partition=gpu --time=08:00:00 training/slurm/train.sbatch   # override #SBATCH lines
 #     BATCH=48 EXTRA="--no-compile" sbatch training/slurm/train.sbatch     # train_job.sh variables
 #     STAGE=1 sbatch training/slurm/train.sbatch     # copy the dataset to node-local disk first
+#     PATIENCE=20 sbatch training/slurm/train.sbatch # continue a run that stopped early
+#   Variables only reach the job if they are on the sbatch line itself (or exported). If your
+#   cluster does not pass your environment on, use: sbatch --export=ALL,PATIENCE=20 ...
 # Follow it: squeue --me; tail -f slurm-rfi-train-<jobid>.out
 #
 # Time limit reached? Submit again: training continues from checkpoints/last.pth (per epoch).

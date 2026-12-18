@@ -83,7 +83,7 @@ if [[ -z "${WORKERS:-}" ]]; then
     WORKERS=2
   fi
 fi
-echo "batch size $BATCH, $WORKERS DataLoader workers"
+echo "batch size $BATCH, $WORKERS DataLoader workers, early-stopping patience ${PATIENCE:-5 (default)}"
 
 if [[ -n "${STAGE:-}" ]]; then
   STAGE_DIR="${SLURM_TMPDIR:-${TMPDIR:-/tmp}}"
