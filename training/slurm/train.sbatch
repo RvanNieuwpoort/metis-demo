@@ -23,9 +23,9 @@
 #
 # Site-specific: most clusters need some of these (ask your HPC documentation). Remove one '#'
 # to enable a line:
-##SBATCH --partition=gpu
+#SBATCH --partition=gpu_h100
 ##SBATCH --account=<project>
-##SBATCH --gres=gpu:a100:1
+##SBATCH --gres=gpu:A5000-Ada:1
 ##SBATCH --constraint=<feature>
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$PWD}"
