@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import logging
+import os
 import time
 from pathlib import Path
 
@@ -123,11 +124,12 @@ class CpuSegmenter(Segmenter):
                 f"ONNX model {path} not found: train the model (docs/user/02-training.md) and copy "
                 "mobilenet_final.onnx into models/, or use --backend baseline")
         so = ort.SessionOptions()
-        if threads:
-            so.intra_op_num_threads = threads
+        # Always explicit: otherwise onnxruntime pins threads to every CPU of the machine, which
+        # fails with "pthread_setaffinity_np" errors when the process may only use some of them.
+        so.intra_op_num_threads = threads or len(os.sched_getaffinity(0))
         self.sess = ort.InferenceSession(str(path), so, providers=["CPUExecutionProvider"])
         LOG.info("CPU model %s (onnxruntime %s, threads %s)", path, ort.__version__,
-                 threads or "all")
+                 so.intra_op_num_threads)
         self.input_name = self.sess.get_inputs()[0].name
         self.threshold = threshold
         self.fake_quant = fake_quant
