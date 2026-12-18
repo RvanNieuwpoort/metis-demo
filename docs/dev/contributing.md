@@ -14,7 +14,7 @@ rfi/                      the board application (Python package, numpy + pyzmq c
   server.py               web server (python -m rfi.server)
   demo.py                 pipeline + server in one command (python -m rfi.demo)
   static/                 web UI
-training/                 GPU-machine scripts (import rfi.preprocess)
+training/                 training kit: prepare.sh (no GPU) + train_job.sh (GPU) = run_all.sh; slurm/ job script
 compile/                  Voyager SDK compile script, Docker image
 viewer/cv_viewer.py       stand-alone OpenCV viewer (numpy, pyzmq, opencv only)
 deploy/                   install_rtlsdr.sh, board_setup.sh, deploy.sh, systemd units

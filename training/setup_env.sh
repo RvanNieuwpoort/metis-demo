@@ -4,6 +4,8 @@
 #   training/setup_env.sh                 # picks the PyTorch build that matches your driver
 #   CUDA=cu126 training/setup_env.sh      # force a wheel index (cu118, cu126, cu128, cu130, cpu)
 #   PYTHON=python3.12 training/setup_env.sh
+#   FOR_GPU=1 training/setup_env.sh       # no GPU here, but training runs on GPU nodes later
+#                                         # (HPC frontend): installs the cu126 build
 #
 # Uses uv if available (fast), otherwise python -m venv + pip. Creates .venv-train/ in the repo
 # root; an existing .venv-train is reused (delete it to start from scratch).
@@ -34,11 +36,17 @@ if command -v nvidia-smi >/dev/null && nvidia-smi >/dev/null 2>&1; then
     fi
   fi
   echo "Driver supports CUDA ${drv_cuda:-?}: using PyTorch wheels from index '$CUDA'"
+elif [[ -n "${FOR_GPU:-}" ]]; then
+  # e.g. an HPC frontend: no GPU here, the environment is used on GPU nodes
+  CUDA="${CUDA:-cu126}"
+  echo "No GPU here, FOR_GPU set: installing PyTorch from index '$CUDA' for the GPU nodes" \
+       "(cu126 needs a driver with CUDA >= 12 there; check nvidia-smi on a GPU node," \
+       "use CUDA=cu118 for CUDA 11 drivers)."
 else
   # no NVIDIA GPU: the CPU build of PyTorch is ~10x smaller than the CUDA one
   CUDA="${CUDA:-cpu}"
   echo "No NVIDIA GPU found: installing the CPU build of PyTorch (training will be slow," \
-       "see docs/user/02-training.md#training-on-a-cpu)." >&2
+       "see docs/user/02-training.md#training-on-a-cpu). For GPU nodes: FOR_GPU=1." >&2
 fi
 
 # --- which Python --------------------------------------------------------------------------
@@ -76,7 +84,8 @@ import torch, segmentation_models_pytorch as smp
 print("torch", torch.__version__, "CUDA available:", torch.cuda.is_available(),
       torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")
 print("segmentation_models_pytorch", smp.__version__)
-if torch.version.cuda and not torch.cuda.is_available():
+import os
+if torch.version.cuda and not torch.cuda.is_available() and not os.environ.get("FOR_GPU"):
     print("WARNING: this is a CUDA build of PyTorch but no GPU is usable; check the driver.")
 PY
 echo

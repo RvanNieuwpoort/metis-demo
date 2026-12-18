@@ -11,7 +11,9 @@ From ``mobilenet_v2_trainer.py`` in the thesis code; same recipe:
   0.2*AUROC + 0.4*AUPRC + 0.4*F1; early stop after 5 epochs without improvement
 
 Writes ``<out>/epoch_XXX.pth`` for every improvement, ``<out>/best.pth`` and
-``<out>/train_log.csv``.
+``<out>/train_log.csv``. ``<out>/last.pth`` holds the complete training state after every
+epoch; ``--resume auto`` continues from it (batch jobs with a time limit, see
+``training/slurm/train.sbatch``).
 
 Example (see training/README.md)::
 
@@ -54,7 +56,8 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--no-compile", action="store_true", help="disable torch.compile")
     ap.add_argument("--no-fake-quant", action="store_true", help="train without int8 fake quant")
     ap.add_argument("--no-pretrained", action="store_true", help="no ImageNet encoder weights")
-    ap.add_argument("--resume", type=Path, help="checkpoint to continue from")
+    ap.add_argument("--resume", help="checkpoint to continue from, or 'auto': <out>/last.pth if it "
+                    "exists (for batch jobs that are resubmitted after a time limit)")
     ap.add_argument("--limit", type=int, help="use only the first N training samples")
     ap.add_argument("--in-memory", action="store_true",
                     help="load the whole dataset into RAM (~13 GB) instead of memory-mapping it")
@@ -104,22 +107,36 @@ def main() -> None:
     cosine = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=a.epochs, eta_min=1e-6)
     scheduler = torch.optim.lr_scheduler.SequentialLR(optimizer, [warmup, cosine],
                                                       milestones=[a.warmup_epochs])
-    start_epoch, best = 0, 0.0
-    if a.resume:
-        ck = torch.load(a.resume, map_location=dev, weights_only=False)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
+    start_epoch, best, bad = 0, 0.0, 0
+    resume = a.resume
+    if resume == "auto":
+        resume = a.out / "last.pth" if (a.out / "last.pth").exists() else None
+        if resume is None:
+            print(f"--resume auto: no {a.out / 'last.pth'}, starting from scratch", flush=True)
+    if resume:
+        ck = torch.load(resume, map_location=dev, weights_only=False)
         from model import clean_state_dict
         model.load_state_dict(clean_state_dict(ck["model_state_dict"]))
         optimizer.load_state_dict(ck["optimizer_state_dict"])
-        start_epoch, best = ck["epoch"], ck.get("composite", 0.0)
-        for _ in range(start_epoch):
-            scheduler.step()
-        print(f"resumed from {a.resume} at epoch {start_epoch}")
+        start_epoch = ck["epoch"]
+        if "scheduler_state_dict" in ck:  # last.pth: the complete training state
+            scheduler.load_state_dict(ck["scheduler_state_dict"])
+            scaler.load_state_dict(ck["scaler_state_dict"])
+            best, bad = ck["best"], ck["bad"]
+        else:  # an epoch_XXX.pth / best.pth checkpoint
+            best = ck.get("composite", 0.0)
+            for _ in range(start_epoch):
+                scheduler.step()
+        print(f"resumed from {resume} at epoch {start_epoch} (best composite {best:.4f})", flush=True)
+        if ck.get("finished"):
+            print("training had already finished; nothing to do. Delete last.pth to train again.")
+            return
 
     if dev.type == "cuda":
         torch.set_float32_matmul_precision("high")
     run_model = model if a.no_compile else torch.compile(model)
     criterion = ComboLoss().to(dev)
-    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
     bins = a.metric_bins or None
     metrics = [BinaryAUROC(thresholds=bins).to(dev), BinaryAveragePrecision(thresholds=bins).to(dev),
                BinaryF1Score().to(dev)]
@@ -133,7 +150,17 @@ def main() -> None:
                     "seconds"])
 
     total = a.warmup_epochs + a.epochs
-    bad = 0
+
+    def save_last(epoch: int, finished: bool) -> None:
+        """Complete training state after every epoch, for --resume (written atomically)."""
+        tmp = a.out / "last.pth.tmp"
+        torch.save({"epoch": epoch, "model_state_dict": model.state_dict(),
+                    "optimizer_state_dict": optimizer.state_dict(),
+                    "scheduler_state_dict": scheduler.state_dict(),
+                    "scaler_state_dict": scaler.state_dict(), "best": best, "bad": bad,
+                    "finished": finished}, tmp)
+        tmp.replace(a.out / "last.pth")
+
     for epoch in range(start_epoch, total):
         t0 = time.time()
         model.train()
@@ -174,9 +201,11 @@ def main() -> None:
             print(f"  new best -> {path}", flush=True)
         else:
             bad += 1
-            if bad >= a.patience:
-                print(f"no improvement for {a.patience} epochs: stopping", flush=True)
-                break
+        stop = bad >= a.patience
+        save_last(epoch + 1, finished=stop or epoch + 1 == total)
+        if stop:
+            print(f"no improvement for {a.patience} epochs: stopping", flush=True)
+            break
     log.close()
     print(f"best composite {best:.4f}; best model: {a.out / 'best.pth'}")
 

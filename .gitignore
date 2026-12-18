@@ -18,3 +18,6 @@ checkpoints/
 *.onnx
 *.npz
 recordings/
+
+# Slurm job logs (training/slurm/train.sbatch)
+slurm-*.out

@@ -21,17 +21,22 @@ git clone <this repo> rfi-demo && cd rfi-demo
 training/run_all.sh                 # or: BATCH=24 training/run_all.sh
 ```
 
-`run_all.sh` runs these steps (each script also works on its own, see `--help`):
+`run_all.sh` is two scripts in a row: **`training/prepare.sh`** needs internet but no GPU, and
+**`training/train_job.sh`** needs the GPU. On an [HPC cluster](#on-an-hpc-cluster-slurm) you run
+them separately. Together they do these steps (each script also works on its own, see `--help`):
 
 | Step | Script | Takes |
 |---|---|---|
+| *prepare.sh:* | | |
 | Create `.venv-train` with CUDA PyTorch | `training/setup_env.sh` | ~5 min |
 | Download `LOFAR_Full_RFI_dataset.pkl` (10 GB) from Zenodo, verify MD5 | `training/download_dataset.sh` | depends on your connection; resumes if interrupted |
 | Check shapes and value ranges | `training/inspect_dataset.py` | seconds |
+| Download the ImageNet encoder weights into the cache | `training/model.py` | seconds |
+| Write calibration and replay subsets | `training/make_subsets.py` | ~2 min |
+| *train_job.sh:* | | |
 | Train | `training/train.py` | from roughly half an hour to several hours, depending on GPU and batch size. Early stopping usually ends it well before 110 epochs. |
 | Evaluate on the hand-labelled test set | `training/evaluate.py` | ~2 min |
 | Export to ONNX and check against PyTorch | `training/export_onnx.py` | <1 min |
-| Write calibration and replay subsets | `training/make_subsets.py` | ~2 min |
 
 Options:
 
@@ -40,17 +45,71 @@ CUDA=cu126 training/run_all.sh      # force a PyTorch wheel index (default: chos
 PYTHON=python3.12 training/run_all.sh   # Python for .venv-train (default: 3.12 if available)
 SKIP_SETUP=1 training/run_all.sh    # reuse an existing .venv-train
 EXTRA="--no-compile" training/run_all.sh   # extra train.py flags, e.g. if torch.compile fails
+BATCH=24 training/run_all.sh        # batch size (default: from GPU memory, 96 on >= 40 GB as in the thesis)
+RESUME=none training/run_all.sh     # start training over instead of continuing checkpoints/last.pth
 ```
 
 Follow progress in the console, or in `checkpoints/train_log.csv` (one line per epoch with loss,
 validation AUROC/AUPRC/F1 and seconds).
 
-To interrupt and continue later:
+**Interrupting is safe.** After every epoch the complete training state is saved in
+`checkpoints/last.pth`. Run the same command again to continue where it stopped. When training
+has finished, a new run skips straight to evaluation. To start over, use `RESUME=none` or delete
+`checkpoints/`. By hand:
 
 ```bash
 source .venv-train/bin/activate
-python training/train.py --resume checkpoints/epoch_012.pth --batch-size 24
+python training/train.py --resume auto --batch-size 24      # or --resume checkpoints/epoch_012.pth
 ```
+
+## On an HPC cluster (Slurm)
+
+Typical setup: the login node (frontend) has internet but no GPU, and the GPU nodes have no
+internet. Clone the repository on a shared file system (home or project directory) that both
+can see.
+
+**1. On the frontend**, from the repository root. This creates the environment with a CUDA
+build of PyTorch, downloads the dataset, caches the encoder weights and writes the subsets:
+
+```bash
+FOR_GPU=1 training/prepare.sh
+```
+
+`FOR_GPU=1` is needed because the frontend has no GPU: without it you get the CPU build. The
+default build (`cu126`) works on GPU nodes whose driver supports CUDA 12 or newer. Check
+`nvidia-smi` on a GPU node, and use `FOR_GPU=1 CUDA=cu118` for CUDA 11 drivers. If the dataset
+should go on a scratch file system, use `DATA_DIR=/scratch/$USER/rfi FOR_GPU=1 training/prepare.sh`
+and pass `DATA=/scratch/$USER/rfi/dataset.pkl` when you submit.
+
+**2. Adapt the job script** to your site, if needed: `training/slurm/train.sbatch` asks for 1 GPU,
+8 CPUs, 32 GB RAM and 24 hours. Most clusters also want a partition and/or account: remove
+one `#` from those lines, or pass them to `sbatch`.
+
+**3. Submit** from the repository root:
+
+```bash
+sbatch training/slurm/train.sbatch
+sbatch --partition=gpu --account=myproject --time=08:00:00 training/slurm/train.sbatch
+STAGE=1 BATCH=48 sbatch training/slurm/train.sbatch    # variables of train_job.sh are passed on
+squeue --me                                            # state
+tail -f slurm-rfi-train-<jobid>.out                    # progress
+```
+
+The job checks first that it really got a usable GPU, and stops with exit code 3 and an
+explanation if not. It chooses the batch size from the GPU memory and the number of DataLoader
+workers from `--cpus-per-task`. It loads the encoder weights from the cache, with no internet
+needed. Then it trains, evaluates and exports to `artifacts/`, as `run_all.sh` does.
+
+- **Time limit:** training saves its state after every epoch. Submit the same job again to
+  continue. To queue the follow-up right away:
+  `sbatch --dependency=afterany:<jobid> training/slurm/train.sbatch`. A job submitted after
+  training finished only re-runs evaluation and export.
+- **`STAGE=1`** copies the dataset to the node's local disk (`$SLURM_TMPDIR` or `$TMPDIR`)
+  before training, and deletes it afterwards. The dataset is read at random during training,
+  which is faster from a local disk than from a parallel file system.
+- **`torch.compile` fails** on the node (no C compiler)? Add `EXTRA="--no-compile"`.
+- The Python environment, the Hugging Face cache (`~/.cache/huggingface`, or `$HF_HOME`) and
+  the repository must be on file systems the GPU nodes can read.
 
 ## Training on a CPU
 
