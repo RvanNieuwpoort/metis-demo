@@ -36,7 +36,8 @@ training/run_all.sh                 # or: BATCH=24 training/run_all.sh
 Options:
 
 ```bash
-CUDA=cu121 training/run_all.sh      # PyTorch wheel index matching your CUDA driver (default cu124)
+CUDA=cu126 training/run_all.sh      # force a PyTorch wheel index (default: chosen from the driver's CUDA version)
+PYTHON=python3.12 training/run_all.sh   # Python for .venv-train (default: 3.12 if available)
 SKIP_SETUP=1 training/run_all.sh    # reuse an existing .venv-train
 EXTRA="--no-compile" training/run_all.sh   # extra train.py flags, e.g. if torch.compile fails
 ```

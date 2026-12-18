@@ -15,6 +15,7 @@ WORKERS="${WORKERS:-2}"
 EXTRA="${EXTRA:-}"
 
 [[ -n "${SKIP_SETUP:-}" ]] || training/setup_env.sh
+[[ -x .venv-train/bin/python ]] || { echo "no .venv-train: run training/setup_env.sh" >&2; exit 1; }
 source .venv-train/bin/activate
 
 [[ -f data/dataset.pkl ]] || training/download_dataset.sh data

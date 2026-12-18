@@ -9,9 +9,19 @@ import sys
 _missing = [m for m in ("torch", "segmentation_models_pytorch", "sklearn")
             if importlib.util.find_spec(m) is None]
 if _missing:
-    sys.exit(
-        f"{', '.join(_missing)} not installed in this Python ({sys.executable}).\n"
-        "The training scripts need the training environment. Create it once and activate it:\n"
-        "    training/setup_env.sh\n"
-        "    source .venv-train/bin/activate\n"
-        "(or run everything with training/run_all.sh, which does both)")
+    from pathlib import Path
+
+    venv = Path(__file__).resolve().parent.parent / ".venv-train"
+    inside = Path(sys.prefix).resolve() == venv.resolve()
+    if inside:
+        hint = ("You are in .venv-train, but its setup did not finish. Run training/setup_env.sh "
+                "again and check its output for the first ERROR.")
+    elif (venv / "bin" / "python").exists():
+        hint = ("The training environment exists but is not active. Activate it first:\n"
+                "    source .venv-train/bin/activate")
+    else:
+        hint = ("Create the training environment once, then activate it:\n"
+                "    training/setup_env.sh\n"
+                "    source .venv-train/bin/activate\n"
+                "(or run everything with training/run_all.sh, which does both)")
+    sys.exit(f"{', '.join(_missing)} not installed in this Python ({sys.executable}).\n{hint}")

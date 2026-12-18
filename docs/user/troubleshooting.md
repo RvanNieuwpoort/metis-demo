@@ -62,4 +62,6 @@ The web UI shows pipeline errors in a red banner under the header.
 | CUDA out of memory | Lower the batch size: `BATCH=16 training/run_all.sh`. |
 | `torch.compile` errors | `EXTRA="--no-compile" training/run_all.sh`. |
 | Download interrupted | Run `training/download_dataset.sh` again: it resumes. |
-| `CUDA available: False` after setup | The PyTorch CUDA wheel does not match the driver: `CUDA=cu121 training/setup_env.sh` (check with `nvidia-smi`). |
+| `CUDA available: False` after setup | The PyTorch build does not match the driver. `setup_env.sh` picks it from the *CUDA Version* that `nvidia-smi` reports; force another one with `rm -rf .venv-train && CUDA=cu118 training/setup_env.sh` (old drivers) or `CUDA=cu126`. |
+| `setup_env.sh` stops with `no PyTorch build in index ...` | That combination of CUDA index and Python version does not exist. Use `PYTHON=python3.12` (or install [uv](https://docs.astral.sh/uv/), which fetches 3.12 itself), or another `CUDA=` index. |
+| `torch ... not installed` although you ran `setup_env.sh` | An earlier setup stopped halfway. `git pull`, `rm -rf .venv-train`, run `training/setup_env.sh` again and read the first `ERROR:` line. |
